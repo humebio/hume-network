@@ -1,2 +1,2 @@
 // @humebio/hume-network — Collective intelligence network
-export {}
+export * from './shared/index.js'
