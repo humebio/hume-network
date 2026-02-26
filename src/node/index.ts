@@ -1,2 +1,5 @@
-// @humebio/hume-network/node — Network node client
-export {}
+export { PatternCache, type CachedPattern } from './cache.js'
+export { KeypairManager } from './keypair-manager.js'
+export { NetworkMqttClient, type NetworkMqttEvents } from './mqtt-client.js'
+export { PatternProposer, type ProposerConfig } from './proposer.js'
+export { NetworkNode, type NetworkNodeEvents } from './network-node.js'
