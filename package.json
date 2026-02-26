@@ -20,14 +20,16 @@
     }
   },
   "bin": {
-    "hume-network-node": "dist/cli/node-cli.js"
+    "hume-network-node": "dist/cli/node-cli.js",
+    "hume-network-hub": "dist/cli/hub-cli.js"
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsup",
     "test": "vitest",
     "typecheck": "tsc --noEmit",
-    "node:start": "tsx src/cli/node-cli.ts"
+    "node:start": "tsx src/cli/node-cli.ts",
+    "hub:start": "tsx src/cli/hub-cli.ts"
   },
   "keywords": [
     "collective-intelligence",
