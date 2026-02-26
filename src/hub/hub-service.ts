@@ -1,0 +1,163 @@
+import { EventEmitter } from 'node:events'
+import type { HubConfig, MqttConfig } from '../config/config.js'
+import type { NodeIdentity } from '../shared/crypto-types.js'
+import { TOPICS } from '../shared/mqtt-types.js'
+import type {
+  ProposeMessage,
+  VoteMessage,
+  ValidatedMessage,
+  MerkleMessage,
+} from '../shared/mqtt-types.js'
+import { NetworkMqttClient } from '../node/mqtt-client.js'
+import { PatternStore } from './pg-store.js'
+import { PatternLifecycle } from './lifecycle.js'
+import { signPayload } from '../crypto/sign.js'
+import type { NodeKeypair } from '../shared/crypto-types.js'
+
+export interface HubServiceEvents {
+  started: []
+  stopped: []
+  'proposal:received': [patternId: string, duplicate: boolean]
+  'vote:received': [patternId: string, promoted: boolean, rejected: boolean]
+  'merkle:published': [root: string, epoch: number]
+  error: [error: Error]
+}
+
+export class HubService extends EventEmitter<HubServiceEvents> {
+  private readonly hubConfig: HubConfig
+  private readonly mqttConfig: MqttConfig
+  private readonly identity: NodeIdentity
+  private readonly keypair: NodeKeypair
+  private store: PatternStore | null = null
+  private mqttClient: NetworkMqttClient | null = null
+  private lifecycle: PatternLifecycle | null = null
+  private merkleTimer: ReturnType<typeof setInterval> | null = null
+  private epoch = 0
+
+  constructor(
+    hubConfig: HubConfig,
+    mqttConfig: MqttConfig,
+    identity: NodeIdentity,
+    keypair: NodeKeypair,
+  ) {
+    super()
+    this.hubConfig = hubConfig
+    this.mqttConfig = mqttConfig
+    this.identity = identity
+    this.keypair = keypair
+  }
+
+  async start(): Promise<void> {
+    // 1. Init PG store
+    this.store = new PatternStore(this.hubConfig.pgUrl)
+    await this.store.init()
+
+    // 2. Init lifecycle
+    this.lifecycle = new PatternLifecycle(this.store, this.hubConfig)
+
+    // 3. Connect MQTT
+    this.mqttClient = new NetworkMqttClient(this.mqttConfig)
+    await this.mqttClient.connect(`hub-${this.identity.nodeId}`)
+
+    // 4. Subscribe to node messages
+    await this.mqttClient.subscribe([TOPICS.PROPOSE, TOPICS.VOTE])
+
+    // 5. Handle incoming messages
+    this.mqttClient.on('message', (_topic, msg) => {
+      try {
+        if (msg.type === 'propose') {
+          this.handlePropose(msg as ProposeMessage)
+        } else if (msg.type === 'vote') {
+          this.handleVote(msg as VoteMessage)
+        }
+      } catch (err) {
+        this.emit('error', err instanceof Error ? err : new Error(String(err)))
+      }
+    })
+
+    // 6. Start merkle timer
+    this.merkleTimer = setInterval(
+      () => this.publishMerkle(),
+      this.hubConfig.merkleIntervalMs,
+    )
+
+    this.emit('started')
+  }
+
+  async stop(): Promise<void> {
+    if (this.merkleTimer) clearInterval(this.merkleTimer)
+    await this.mqttClient?.disconnect()
+    await this.store?.close()
+    this.emit('stopped')
+  }
+
+  private async handlePropose(msg: ProposeMessage): Promise<void> {
+    if (!this.lifecycle) return
+    const result = await this.lifecycle.handleProposal(
+      msg.content,
+      msg.category,
+      msg.nodeId,
+      msg.localConfidence,
+      msg.localObservations,
+    )
+    this.emit('proposal:received', result.patternId, result.duplicate)
+  }
+
+  private async handleVote(msg: VoteMessage): Promise<void> {
+    if (!this.lifecycle || !this.mqttClient || !this.store) return
+
+    const result = await this.lifecycle.handleVote(
+      msg.patternId,
+      msg.nodeId,
+      msg.vote,
+      msg.localObservations,
+    )
+
+    this.emit('vote:received', result.patternId, result.promoted, result.rejected)
+
+    // If promoted or rejected, publish validated message
+    if (result.promoted || result.rejected) {
+      const pattern = await this.store.get(msg.patternId)
+      if (pattern) {
+        const unsigned = {
+          type: 'validated' as const,
+          nodeId: this.identity.nodeId,
+          timestamp: new Date().toISOString(),
+          patternId: pattern.id,
+          contentHash: pattern.contentHash,
+          content: pattern.content,
+          category: pattern.category,
+          status: result.promoted ? ('validated' as const) : ('rejected' as const),
+          weight: pattern.weight,
+          votesFor: result.votesFor,
+          votesAgainst: result.votesAgainst,
+        }
+        const signature = signPayload(JSON.stringify(unsigned), this.keypair.privateKey)
+        const validated: ValidatedMessage = { ...unsigned, signature }
+        await this.mqttClient.publish(TOPICS.VALIDATED, validated)
+      }
+    }
+  }
+
+  private async publishMerkle(): Promise<void> {
+    if (!this.lifecycle || !this.mqttClient) return
+    try {
+      const { root, count } = await this.lifecycle.computeMerkleRoot()
+      this.epoch++
+      const unsigned = {
+        type: 'merkle' as const,
+        nodeId: this.identity.nodeId,
+        timestamp: new Date().toISOString(),
+        root,
+        patternCount: count,
+        epoch: this.epoch,
+      }
+      const signature = signPayload(JSON.stringify(unsigned), this.keypair.privateKey)
+      const msg: MerkleMessage = { ...unsigned, signature }
+      await this.mqttClient.publish(TOPICS.MERKLE, msg)
+      this.emit('merkle:published', root, this.epoch)
+    } catch (err) {
+      this.emit('error', err instanceof Error ? err : new Error(String(err)))
+    }
+  }
+}
