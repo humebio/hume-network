@@ -19,11 +19,15 @@
       "types": "./dist/hub/index.d.ts"
     }
   },
+  "bin": {
+    "hume-network-node": "dist/cli/node-cli.js"
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsup",
     "test": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "node:start": "tsx src/cli/node-cli.ts"
   },
   "keywords": [
     "collective-intelligence",
