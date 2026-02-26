@@ -6,3 +6,6 @@ dist/
 !.env.example
 .DS_Store
 coverage/
+
+# Runtime data (keypairs, SQLite cache)
+.hume-network/
