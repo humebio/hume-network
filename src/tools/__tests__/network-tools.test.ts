@@ -1,0 +1,326 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createNetworkProposeTool } from '../network-propose.js'
+import { createNetworkVoteTool } from '../network-vote.js'
+import { createNetworkPatternsTool } from '../network-patterns.js'
+import { createNetworkStatusTool } from '../network-status.js'
+import { createNetworkTools } from '../index.js'
+import type { NetworkNode } from '../../node/network-node.js'
+import type { CachedPattern } from '../../node/cache.js'
+
+function createMockNode(overrides: Partial<NetworkNode> = {}): NetworkNode {
+  return {
+    getIdentity: vi.fn().mockReturnValue({ nodeId: 'node_abc123', publicKey: 'pk_test' }),
+    getPatterns: vi.fn().mockReturnValue([]),
+    propose: vi.fn().mockResolvedValue('hash_abc'),
+    vote: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  } as unknown as NetworkNode
+}
+
+const samplePatterns: CachedPattern[] = [
+  {
+    id: 'pat_1',
+    contentHash: 'hash_1',
+    content: {
+      context: { time: 'morning', activity: 'coding' },
+      action: { type: 'workflow', description: 'use linter' },
+      outcome: { metric: 'errors', change: '-5', confidence: 0.8 },
+    },
+    category: 'developer',
+    weight: 7,
+    syncedAt: '2025-01-01T00:00:00Z',
+  },
+  {
+    id: 'pat_2',
+    contentHash: 'hash_2',
+    content: {
+      context: { time: 'afternoon', activity: 'trading' },
+      action: { type: 'tool', description: 'set stop loss' },
+      outcome: { metric: 'loss', change: '-20%', confidence: 0.7 },
+    },
+    category: 'trading',
+    weight: 4,
+    syncedAt: '2025-01-02T00:00:00Z',
+  },
+]
+
+describe('network_propose tool', () => {
+  let node: NetworkNode
+
+  beforeEach(() => {
+    node = createMockNode()
+  })
+
+  it('has correct metadata', () => {
+    const tool = createNetworkProposeTool(node)
+    expect(tool.name).toBe('network_propose')
+    expect(tool.group).toBe('network')
+    expect(tool.parameters.required).toContain('category')
+    expect(tool.parameters.required).toContain('observations')
+  })
+
+  it('proposes a pattern successfully', async () => {
+    const tool = createNetworkProposeTool(node)
+    const result = await tool.execute({
+      time: 'morning',
+      activity: 'coding',
+      action_type: 'workflow',
+      action_description: 'use linter before commit',
+      metric: 'errors',
+      change: '-5 per commit',
+      confidence: 0.8,
+      category: 'developer',
+      observations: 5,
+    })
+    expect(result.isError).toBeUndefined()
+    expect(result.content[0].text).toContain('hash_abc')
+    expect(node.propose).toHaveBeenCalledTimes(1)
+  })
+
+  it('passes optional state param', async () => {
+    const tool = createNetworkProposeTool(node)
+    await tool.execute({
+      time: 'evening',
+      activity: 'relaxing',
+      state: 'low stress',
+      action_type: 'habit',
+      action_description: 'meditation',
+      metric: 'mood',
+      change: 'improved',
+      confidence: 0.6,
+      category: 'productivity',
+      observations: 3,
+    })
+    const call = (node.propose as ReturnType<typeof vi.fn>).mock.calls[0]
+    expect(call[0].context.state).toBe('low stress')
+  })
+
+  it('returns error when node not started', async () => {
+    node = createMockNode({
+      getIdentity: vi.fn().mockReturnValue(null),
+    } as any)
+    const tool = createNetworkProposeTool(node)
+    const result = await tool.execute({
+      time: 'morning',
+      activity: 'coding',
+      action_type: 'workflow',
+      action_description: 'test',
+      metric: 'speed',
+      change: '+10%',
+      confidence: 0.8,
+      category: 'developer',
+      observations: 5,
+    })
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain('not started')
+  })
+
+  it('returns error when propose returns null (rejected)', async () => {
+    node = createMockNode({
+      propose: vi.fn().mockResolvedValue(null),
+    } as any)
+    const tool = createNetworkProposeTool(node)
+    const result = await tool.execute({
+      time: 'morning',
+      activity: 'coding',
+      action_type: 'workflow',
+      action_description: 'test',
+      metric: 'speed',
+      change: '+10%',
+      confidence: 0.8,
+      category: 'developer',
+      observations: 5,
+    })
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain('rejected')
+  })
+
+  it('returns error when propose throws', async () => {
+    node = createMockNode({
+      propose: vi.fn().mockRejectedValue(new Error('MQTT disconnected')),
+    } as any)
+    const tool = createNetworkProposeTool(node)
+    const result = await tool.execute({
+      time: 'morning',
+      activity: 'coding',
+      action_type: 'workflow',
+      action_description: 'test',
+      metric: 'speed',
+      change: '+10%',
+      confidence: 0.8,
+      category: 'developer',
+      observations: 5,
+    })
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain('MQTT disconnected')
+  })
+})
+
+describe('network_vote tool', () => {
+  let node: NetworkNode
+
+  beforeEach(() => {
+    node = createMockNode()
+  })
+
+  it('has correct metadata', () => {
+    const tool = createNetworkVoteTool(node)
+    expect(tool.name).toBe('network_vote')
+    expect(tool.group).toBe('network')
+    expect(tool.parameters.required).toContain('pattern_id')
+    expect(tool.parameters.required).toContain('vote')
+  })
+
+  it('votes successfully', async () => {
+    const tool = createNetworkVoteTool(node)
+    const result = await tool.execute({
+      pattern_id: 'pat_123',
+      vote: 'for',
+      observations: 3,
+    })
+    expect(result.isError).toBeUndefined()
+    expect(result.content[0].text).toContain('for')
+    expect(result.content[0].text).toContain('pat_123')
+    expect(node.vote).toHaveBeenCalledWith('pat_123', 'for', 3)
+  })
+
+  it('returns error when node not started', async () => {
+    node = createMockNode({
+      getIdentity: vi.fn().mockReturnValue(null),
+    } as any)
+    const tool = createNetworkVoteTool(node)
+    const result = await tool.execute({
+      pattern_id: 'pat_123',
+      vote: 'against',
+      observations: 0,
+    })
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain('not started')
+  })
+
+  it('returns error when vote throws', async () => {
+    node = createMockNode({
+      vote: vi.fn().mockRejectedValue(new Error('pattern not found')),
+    } as any)
+    const tool = createNetworkVoteTool(node)
+    const result = await tool.execute({
+      pattern_id: 'pat_999',
+      vote: 'for',
+      observations: 1,
+    })
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain('pattern not found')
+  })
+})
+
+describe('network_patterns tool', () => {
+  let node: NetworkNode
+
+  beforeEach(() => {
+    node = createMockNode({
+      getPatterns: vi.fn().mockReturnValue(samplePatterns),
+    } as any)
+  })
+
+  it('has correct metadata', () => {
+    const tool = createNetworkPatternsTool(node)
+    expect(tool.name).toBe('network_patterns')
+    expect(tool.group).toBe('network')
+  })
+
+  it('lists all patterns', async () => {
+    const tool = createNetworkPatternsTool(node)
+    const result = await tool.execute({})
+    expect(result.isError).toBeUndefined()
+    const data = JSON.parse(result.content[0].text!)
+    expect(data.count).toBe(2)
+    expect(data.category).toBe('all')
+    expect(data.patterns).toHaveLength(2)
+    expect(data.patterns[0].id).toBe('pat_1')
+  })
+
+  it('filters by category', async () => {
+    const tool = createNetworkPatternsTool(node)
+    await tool.execute({ category: 'developer' })
+    expect(node.getPatterns).toHaveBeenCalledWith('developer')
+  })
+
+  it('respects limit parameter', async () => {
+    const tool = createNetworkPatternsTool(node)
+    const result = await tool.execute({ limit: 1 })
+    const data = JSON.parse(result.content[0].text!)
+    expect(data.count).toBe(1)
+    expect(data.patterns).toHaveLength(1)
+  })
+
+  it('returns pattern fields correctly', async () => {
+    const tool = createNetworkPatternsTool(node)
+    const result = await tool.execute({})
+    const data = JSON.parse(result.content[0].text!)
+    const pat = data.patterns[0]
+    expect(pat.id).toBe('pat_1')
+    expect(pat.category).toBe('developer')
+    expect(pat.weight).toBe(7)
+    expect(pat.context.time).toBe('morning')
+    expect(pat.action.description).toBe('use linter')
+    expect(pat.outcome.change).toBe('-5')
+  })
+})
+
+describe('network_status tool', () => {
+  it('returns connected status', async () => {
+    const node = createMockNode({
+      getPatterns: vi.fn().mockReturnValue(samplePatterns),
+    } as any)
+    const tool = createNetworkStatusTool(node)
+    const result = await tool.execute({})
+    const data = JSON.parse(result.content[0].text!)
+    expect(data.connected).toBe(true)
+    expect(data.nodeId).toBe('node_abc123')
+    expect(data.cachedPatterns).toBe(2)
+  })
+
+  it('returns disconnected when no identity', async () => {
+    const node = createMockNode({
+      getIdentity: vi.fn().mockReturnValue(null),
+      getPatterns: vi.fn().mockReturnValue([]),
+    } as any)
+    const tool = createNetworkStatusTool(node)
+    const result = await tool.execute({})
+    const data = JSON.parse(result.content[0].text!)
+    expect(data.connected).toBe(false)
+    expect(data.nodeId).toBeNull()
+    expect(data.cachedPatterns).toBe(0)
+  })
+
+  it('counts patterns by category', async () => {
+    const node = createMockNode({
+      getPatterns: vi.fn().mockReturnValue(samplePatterns),
+    } as any)
+    const tool = createNetworkStatusTool(node)
+    const result = await tool.execute({})
+    const data = JSON.parse(result.content[0].text!)
+    expect(data.byCategory.developer).toBe(1)
+    expect(data.byCategory.trading).toBe(1)
+    expect(data.byCategory.productivity).toBe(0)
+  })
+})
+
+describe('createNetworkTools', () => {
+  it('returns all 4 tools', () => {
+    const node = createMockNode()
+    const tools = createNetworkTools(node)
+    expect(tools).toHaveLength(4)
+    const names = tools.map((t) => t.name)
+    expect(names).toContain('network_propose')
+    expect(names).toContain('network_vote')
+    expect(names).toContain('network_patterns')
+    expect(names).toContain('network_status')
+  })
+
+  it('all tools have group "network"', () => {
+    const node = createMockNode()
+    const tools = createNetworkTools(node)
+    tools.forEach((t) => expect(t.group).toBe('network'))
+  })
+})
