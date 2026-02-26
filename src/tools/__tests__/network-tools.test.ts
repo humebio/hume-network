@@ -3,7 +3,7 @@ import { createNetworkProposeTool } from '../network-propose.js'
 import { createNetworkVoteTool } from '../network-vote.js'
 import { createNetworkPatternsTool } from '../network-patterns.js'
 import { createNetworkStatusTool } from '../network-status.js'
-import { createNetworkTools } from '../index.js'
+import { createNetworkTools, createNetworkToolFactories } from '../index.js'
 import type { NetworkNode } from '../../node/network-node.js'
 import type { CachedPattern } from '../../node/cache.js'
 
@@ -322,5 +322,57 @@ describe('createNetworkTools', () => {
     const node = createMockNode()
     const tools = createNetworkTools(node)
     tools.forEach((t) => expect(t.group).toBe('network'))
+  })
+})
+
+describe('createNetworkToolFactories', () => {
+  it('returns 4 factory functions', () => {
+    const node = createMockNode()
+    const factories = createNetworkToolFactories(node)
+    expect(factories).toHaveLength(4)
+    factories.forEach((f) => expect(typeof f).toBe('function'))
+  })
+
+  it('each factory returns a tool when called with ctx', () => {
+    const node = createMockNode()
+    const factories = createNetworkToolFactories(node)
+    const fakeCtx = { config: {} }
+    const tools = factories.map((f) => f(fakeCtx))
+    expect(tools).toHaveLength(4)
+    const names = tools.map((t) => t.name)
+    expect(names).toContain('network_propose')
+    expect(names).toContain('network_vote')
+    expect(names).toContain('network_patterns')
+    expect(names).toContain('network_status')
+  })
+
+  it('factory tools have execute(params, ctx) signature', async () => {
+    const node = createMockNode({
+      getPatterns: vi.fn().mockReturnValue(samplePatterns),
+    } as any)
+    const factories = createNetworkToolFactories(node)
+    const statusFactory = factories.find((f) => f({}).name === 'network_status')!
+    const tool = statusFactory({})
+
+    // execute accepts (params, ctx) — OpenClaw compatible
+    const result = await tool.execute({}, { config: {} })
+    const data = JSON.parse(result.content[0].text!)
+    expect(data.connected).toBe(true)
+    expect(data.cachedPatterns).toBe(2)
+  })
+
+  it('factory tools work without ctx (ctx is optional)', async () => {
+    const node = createMockNode()
+    const factories = createNetworkToolFactories(node)
+    const voteFactory = factories.find((f) => f({}).name === 'network_vote')!
+    const tool = voteFactory({})
+
+    const result = await tool.execute({
+      pattern_id: 'pat_1',
+      vote: 'for',
+      observations: 2,
+    })
+    expect(result.isError).toBeUndefined()
+    expect(node.vote).toHaveBeenCalledWith('pat_1', 'for', 2)
   })
 })

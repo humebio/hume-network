@@ -11,6 +11,7 @@ export { createNetworkProposeTool } from './network-propose.js'
 export { createNetworkVoteTool } from './network-vote.js'
 export { createNetworkPatternsTool } from './network-patterns.js'
 export { createNetworkStatusTool } from './network-status.js'
+export { createNetworkToolFactories } from './factories.js'
 
 /** Create all 4 network tools for a given node */
 export function createNetworkTools(node: NetworkNode): NetworkTool[] {
