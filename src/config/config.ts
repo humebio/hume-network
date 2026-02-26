@@ -1,0 +1,65 @@
+import { z } from 'zod'
+
+// ── MQTT config ─────────────────────────────────────────────────
+export const mqttConfigSchema = z.object({
+  url: z.string().url().default('mqtt://localhost:1883'),
+  username: z.string().optional(),
+  password: z.string().optional(),
+  clientIdPrefix: z.string().default('hume-node'),
+  keepalive: z.number().int().positive().default(60),
+  reconnectPeriod: z.number().int().nonnegative().default(5000),
+})
+
+export type MqttConfig = z.infer<typeof mqttConfigSchema>
+
+// ── Hub config ──────────────────────────────────────────────────
+export const hubConfigSchema = z.object({
+  /** PostgreSQL connection string */
+  pgUrl: z.string().default('postgresql://localhost:5432/hume_network'),
+  /** Minimum votes required for validation */
+  minVotesForValidation: z.number().int().positive().default(3),
+  /** Vote threshold ratio (votesFor / total >= threshold) */
+  voteThreshold: z.number().min(0).max(1).default(0.6),
+  /** How long a pattern stays in 'proposed' before expiring (ms) */
+  proposalTtlMs: z.number().int().positive().default(24 * 60 * 60 * 1000), // 24h
+  /** Merkle root publish interval (ms) */
+  merkleIntervalMs: z.number().int().positive().default(5 * 60 * 1000), // 5min
+})
+
+export type HubConfig = z.infer<typeof hubConfigSchema>
+
+// ── Node config ─────────────────────────────────────────────────
+export const nodeConfigSchema = z.object({
+  /** Path to keypair file */
+  keypairPath: z.string().default('.hume-network/keypair.json'),
+  /** Path to SQLite database */
+  dbPath: z.string().default('.hume-network/patterns.db'),
+  /** Pattern categories to participate in */
+  categories: z
+    .array(z.enum(['productivity', 'developer', 'trading', 'automation', 'tools']))
+    .default(['productivity', 'developer', 'trading', 'automation', 'tools']),
+  /** Minimum local confidence before proposing */
+  minConfidence: z.number().min(0).max(1).default(0.5),
+  /** Minimum local observations before proposing */
+  minObservations: z.number().int().positive().default(3),
+  /** Auto-propose patterns when threshold met */
+  autoPropose: z.boolean().default(false),
+  /** Sync interval (ms) */
+  syncIntervalMs: z.number().int().positive().default(15 * 60 * 1000), // 15min
+})
+
+export type NodeConfig = z.infer<typeof nodeConfigSchema>
+
+// ── Full network config ─────────────────────────────────────────
+export const networkConfigSchema = z.object({
+  mqtt: mqttConfigSchema.default({}),
+  hub: hubConfigSchema.optional(),
+  node: nodeConfigSchema.default({}),
+})
+
+export type NetworkConfig = z.infer<typeof networkConfigSchema>
+
+/** Parse and validate config with defaults */
+export function createNetworkConfig(input: unknown = {}): NetworkConfig {
+  return networkConfigSchema.parse(input)
+}
