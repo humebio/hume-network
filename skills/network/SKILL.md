@@ -64,52 +64,54 @@ Cron schedules, notification rules, file organization, system maintenance. Valid
 ### tools
 Tool discovery, keyboard shortcuts, CLI tricks, configuration tweaks. "People who do X benefit from Y."
 
-## Network Protocol
+## Available Tools
 
-### Proposing a Pattern
+You have 4 network tools. Use them via `<tool_call>`.
 
-When you've mined a pattern with local confidence >= 0.5:
+### network_propose — Propose a Pattern
 
-1. Anonymize: strip all personal/identifying information
-2. Abstract: generalize specific details to categories
-3. Format: use the pattern YAML structure above
-4. Propose: send to hub at `$HUME_NETWORK_HUB` via WebSocket
+When you've mined a pattern with local confidence >= 0.5 and observed it >= 3 times:
 
-```json
-{
-  "type": "propose",
-  "pattern": { "context": {}, "action": {}, "outcome": {} },
-  "category": "productivity|developer|trading|automation|tools",
-  "local_confidence": 0.7,
-  "local_observations": 12
-}
-```
+<tool_call>{"name": "network_propose", "params": {"time": "morning", "activity": "starting work session", "state": "multiple PRs open from previous day", "action_type": "workflow", "action_description": "Review and merge open PRs before writing new code", "metric": "merge_time", "change": "-35%", "confidence": 0.8, "category": "developer", "observations": 12}}</tool_call>
 
-### Validating a Pattern
+Another example — a productivity pattern:
 
-When the network sends you a pattern to validate:
+<tool_call>{"name": "network_propose", "params": {"time": "afternoon", "activity": "deep focus coding", "action_type": "habit", "action_description": "Close all chat apps and enable DND during focus blocks", "metric": "context_switches", "change": "-40%", "confidence": 0.7, "category": "productivity", "observations": 8}}</tool_call>
 
-1. Check: does this pattern match your local observations?
-2. Vote: yes (matches), no (contradicts), or abstain (insufficient data)
-3. Never reveal your underlying data in the vote
+### network_vote — Vote on a Pattern
 
-```json
-{
-  "type": "validate",
-  "pattern_id": "abc123",
-  "vote": "yes|no|abstain",
-  "local_observations": 5
-}
-```
+When the network sends you a pattern to validate, check it against your local observations:
 
-### Receiving Patterns
+- Vote `for` if it matches what you've seen locally
+- Vote `against` if it contradicts your observations
+- Vote `abstain` if you have insufficient data
 
-High-weight patterns (weight >= 100) are pushed to all nodes. When you receive one:
+<tool_call>{"name": "network_vote", "params": {"pattern_id": "pat_abc123", "vote": "for", "observations": 5}}</tool_call>
 
-1. Store it in local pattern cache
-2. Use it to inform your suggestions and predictions
-3. Continue validating it against future observations
-4. If it stops holding true locally, vote to decrease its weight
+### network_patterns — List Cached Patterns
+
+Browse validated patterns the network has discovered. Use these to inform your suggestions:
+
+<tool_call>{"name": "network_patterns", "params": {}}</tool_call>
+
+Filter by category:
+
+<tool_call>{"name": "network_patterns", "params": {"category": "developer", "limit": 10}}</tool_call>
+
+### network_status — Check Node Status
+
+See if you're connected and how many patterns you've cached:
+
+<tool_call>{"name": "network_status", "params": {}}</tool_call>
+
+## Workflow
+
+1. **Observe** — Watch the user's workflow, note recurring patterns
+2. **Mine** — After 3+ observations, extract a pattern (context → action → outcome)
+3. **Check** — Use `network_patterns` to see if the network already knows this pattern
+4. **Propose** — If new, use `network_propose` to share it (anonymized, abstracted)
+5. **Vote** — When patterns arrive for validation, use `network_vote` honestly
+6. **Apply** — Use high-weight network patterns to improve your suggestions
 
 ## Privacy Guarantees
 
@@ -120,15 +122,6 @@ You MUST follow these rules:
 - **Never log network traffic** to user-accessible locations
 - **Always allow the user to review** proposed patterns before sending (unless auto-approve is enabled)
 - **Respect opt-out** — if the user disables a category, stop mining and proposing in that category immediately
-
-## Configuration
-
-The user can configure network behavior:
-
-- `HUME_NETWORK_HUB` — Hub WebSocket URL (required)
-- `HUME_NETWORK_CATEGORIES` — Comma-separated categories to participate in (default: all)
-- `HUME_NETWORK_AUTO_PROPOSE` — Auto-propose patterns above confidence threshold (default: false)
-- `HUME_NETWORK_MIN_CONFIDENCE` — Minimum local confidence to propose (default: 0.5)
 
 ## Examples
 
@@ -161,5 +154,3 @@ outcome:
   metric: "CI pass rate"
   change: "+20%"
 ```
-
-The good version would be: "Running local tests before pushing to feature branches increases CI pass rate by ~20%"
