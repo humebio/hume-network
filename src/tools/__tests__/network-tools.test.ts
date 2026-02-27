@@ -3,9 +3,13 @@ import { createNetworkProposeTool } from '../network-propose.js'
 import { createNetworkVoteTool } from '../network-vote.js'
 import { createNetworkPatternsTool } from '../network-patterns.js'
 import { createNetworkStatusTool } from '../network-status.js'
+import { createNetworkObserveTool } from '../network-observe.js'
+import { createNetworkMinedTool } from '../network-mined.js'
 import { createNetworkTools, createNetworkToolFactories } from '../index.js'
 import type { NetworkNode } from '../../node/network-node.js'
 import type { CachedPattern } from '../../node/cache.js'
+import type { PatternMiner } from '../../miner/pattern-miner.js'
+import type { MinedPattern } from '../../miner/miner-types.js'
 
 function createMockNode(overrides: Partial<NetworkNode> = {}): NetworkNode {
   return {
@@ -13,6 +17,8 @@ function createMockNode(overrides: Partial<NetworkNode> = {}): NetworkNode {
     getPatterns: vi.fn().mockReturnValue([]),
     propose: vi.fn().mockResolvedValue('hash_abc'),
     vote: vi.fn().mockResolvedValue(undefined),
+    observe: vi.fn().mockReturnValue(null),
+    getMiner: vi.fn().mockReturnValue(null),
     ...overrides,
   } as unknown as NetworkNode
 }
@@ -307,15 +313,17 @@ describe('network_status tool', () => {
 })
 
 describe('createNetworkTools', () => {
-  it('returns all 4 tools', () => {
+  it('returns all 6 tools', () => {
     const node = createMockNode()
     const tools = createNetworkTools(node)
-    expect(tools).toHaveLength(4)
+    expect(tools).toHaveLength(6)
     const names = tools.map((t) => t.name)
     expect(names).toContain('network_propose')
     expect(names).toContain('network_vote')
     expect(names).toContain('network_patterns')
     expect(names).toContain('network_status')
+    expect(names).toContain('network_observe')
+    expect(names).toContain('network_mined')
   })
 
   it('all tools have group "network"', () => {
@@ -326,10 +334,10 @@ describe('createNetworkTools', () => {
 })
 
 describe('createNetworkToolFactories', () => {
-  it('returns 4 factory functions', () => {
+  it('returns 6 factory functions', () => {
     const node = createMockNode()
     const factories = createNetworkToolFactories(node)
-    expect(factories).toHaveLength(4)
+    expect(factories).toHaveLength(6)
     factories.forEach((f) => expect(typeof f).toBe('function'))
   })
 
@@ -338,12 +346,14 @@ describe('createNetworkToolFactories', () => {
     const factories = createNetworkToolFactories(node)
     const fakeCtx = { config: {} }
     const tools = factories.map((f) => f(fakeCtx))
-    expect(tools).toHaveLength(4)
+    expect(tools).toHaveLength(6)
     const names = tools.map((t) => t.name)
     expect(names).toContain('network_propose')
     expect(names).toContain('network_vote')
     expect(names).toContain('network_patterns')
     expect(names).toContain('network_status')
+    expect(names).toContain('network_observe')
+    expect(names).toContain('network_mined')
   })
 
   it('factory tools have execute(params, ctx) signature', async () => {
@@ -374,5 +384,197 @@ describe('createNetworkToolFactories', () => {
     })
     expect(result.isError).toBeUndefined()
     expect(node.vote).toHaveBeenCalledWith('pat_1', 'for', 2)
+  })
+})
+
+// ── network_observe tool ──────────────────────────────────────────
+
+describe('network_observe tool', () => {
+  it('has correct metadata', () => {
+    const node = createMockNode()
+    const tool = createNetworkObserveTool(node)
+    expect(tool.name).toBe('network_observe')
+    expect(tool.group).toBe('network')
+    expect(tool.parameters.required).toContain('category')
+    expect(tool.parameters.required).toContain('actionType')
+  })
+
+  it('returns error when miner is not enabled', async () => {
+    const node = createMockNode({ observe: vi.fn().mockReturnValue(null) } as any)
+    const tool = createNetworkObserveTool(node)
+    const result = await tool.execute({
+      category: 'developer',
+      time: 'morning',
+      activity: 'coding',
+      actionType: 'workflow',
+      actionDescription: 'run tests',
+      metric: 'ci_failures',
+      change: '-80%',
+    })
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain('not enabled')
+  })
+
+  it('returns mined pattern on success', async () => {
+    const minedResult: MinedPattern = {
+      contentHash: 'hash_xyz',
+      content: {
+        context: { time: 'morning', activity: 'coding' },
+        action: { type: 'workflow', description: 'run tests' },
+        outcome: { metric: 'ci_failures', change: '-80%', confidence: 0.3 },
+      },
+      category: 'developer',
+      observations: 2,
+      confidence: 0.3,
+      firstSeen: '2025-01-01T00:00:00Z',
+      lastSeen: '2025-01-01T01:00:00Z',
+      proposed: false,
+    }
+    const node = createMockNode({ observe: vi.fn().mockReturnValue(minedResult) } as any)
+    const tool = createNetworkObserveTool(node)
+    const result = await tool.execute({
+      category: 'developer',
+      time: 'morning',
+      activity: 'coding',
+      actionType: 'workflow',
+      actionDescription: 'run tests',
+      metric: 'ci_failures',
+      change: '-80%',
+    })
+    expect(result.isError).toBeUndefined()
+    const data = JSON.parse(result.content[0].text!)
+    expect(data.contentHash).toBe('hash_xyz')
+    expect(data.observations).toBe(2)
+    expect(data.confidence).toBe(0.3)
+    expect(data.ready).toBe(false) // 2 < 3
+  })
+
+  it('marks ready when observations >= 3 and not proposed', async () => {
+    const minedResult: MinedPattern = {
+      contentHash: 'hash_xyz',
+      content: {
+        context: { time: 'morning', activity: 'coding' },
+        action: { type: 'workflow', description: 'run tests' },
+        outcome: { metric: 'ci_failures', change: '-80%', confidence: 0.7 },
+      },
+      category: 'developer',
+      observations: 5,
+      confidence: 0.7,
+      firstSeen: '2025-01-01T00:00:00Z',
+      lastSeen: '2025-01-01T05:00:00Z',
+      proposed: false,
+    }
+    const node = createMockNode({ observe: vi.fn().mockReturnValue(minedResult) } as any)
+    const tool = createNetworkObserveTool(node)
+    const result = await tool.execute({
+      category: 'developer',
+      time: 'morning',
+      activity: 'coding',
+      actionType: 'workflow',
+      actionDescription: 'run tests',
+      metric: 'ci_failures',
+      change: '-80%',
+    })
+    const data = JSON.parse(result.content[0].text!)
+    expect(data.ready).toBe(true)
+  })
+})
+
+// ── network_mined tool ────────────────────────────────────────────
+
+describe('network_mined tool', () => {
+  const sampleMined: MinedPattern[] = [
+    {
+      contentHash: 'hash_a',
+      content: {
+        context: { time: 'morning', activity: 'coding' },
+        action: { type: 'workflow', description: 'run tests' },
+        outcome: { metric: 'ci_failures', change: '-80%', confidence: 0.8 },
+      },
+      category: 'developer',
+      observations: 5,
+      confidence: 0.8,
+      firstSeen: '2025-01-01T00:00:00Z',
+      lastSeen: '2025-01-05T00:00:00Z',
+      proposed: false,
+    },
+    {
+      contentHash: 'hash_b',
+      content: {
+        context: { time: 'afternoon', activity: 'trading' },
+        action: { type: 'tool', description: 'set stop loss' },
+        outcome: { metric: 'loss', change: '-20%', confidence: 0.4 },
+      },
+      category: 'trading',
+      observations: 2,
+      confidence: 0.4,
+      firstSeen: '2025-01-02T00:00:00Z',
+      lastSeen: '2025-01-03T00:00:00Z',
+      proposed: true,
+    },
+  ]
+
+  function createMockMiner(patterns: MinedPattern[], readyPatterns?: MinedPattern[]): PatternMiner {
+    return {
+      getPatterns: vi.fn().mockReturnValue(patterns),
+      getReadyPatterns: vi.fn().mockReturnValue(readyPatterns ?? patterns.filter((p) => !p.proposed)),
+    } as unknown as PatternMiner
+  }
+
+  it('has correct metadata', () => {
+    const node = createMockNode()
+    const tool = createNetworkMinedTool(node)
+    expect(tool.name).toBe('network_mined')
+    expect(tool.group).toBe('network')
+  })
+
+  it('returns error when miner is not enabled', async () => {
+    const node = createMockNode({ getMiner: vi.fn().mockReturnValue(null) } as any)
+    const tool = createNetworkMinedTool(node)
+    const result = await tool.execute({})
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain('not enabled')
+  })
+
+  it('lists all patterns by default', async () => {
+    const miner = createMockMiner(sampleMined)
+    const node = createMockNode({ getMiner: vi.fn().mockReturnValue(miner) } as any)
+    const tool = createNetworkMinedTool(node)
+    const result = await tool.execute({})
+    expect(result.isError).toBeUndefined()
+    const data = JSON.parse(result.content[0].text!)
+    expect(data.filter).toBe('all')
+    expect(data.total).toBe(2)
+    expect(data.patterns).toHaveLength(2)
+    expect(data.patterns[0].contentHash).toBe('hash_a')
+    expect(data.patterns[1].proposed).toBe(true)
+  })
+
+  it('filters ready patterns', async () => {
+    const readyOnly = [sampleMined[0]] // hash_a is not proposed
+    const miner = createMockMiner(sampleMined, readyOnly)
+    const node = createMockNode({ getMiner: vi.fn().mockReturnValue(miner) } as any)
+    const tool = createNetworkMinedTool(node)
+    const result = await tool.execute({ filter: 'ready' })
+    const data = JSON.parse(result.content[0].text!)
+    expect(data.filter).toBe('ready')
+    expect(data.total).toBe(1)
+    expect(data.patterns[0].contentHash).toBe('hash_a')
+    expect(miner.getReadyPatterns).toHaveBeenCalled()
+  })
+
+  it('includes pattern details in output', async () => {
+    const miner = createMockMiner(sampleMined)
+    const node = createMockNode({ getMiner: vi.fn().mockReturnValue(miner) } as any)
+    const tool = createNetworkMinedTool(node)
+    const result = await tool.execute({})
+    const data = JSON.parse(result.content[0].text!)
+    const pat = data.patterns[0]
+    expect(pat.category).toBe('developer')
+    expect(pat.observations).toBe(5)
+    expect(pat.confidence).toBe(0.8)
+    expect(pat.context.time).toBe('morning')
+    expect(pat.action.description).toBe('run tests')
+    expect(pat.outcome.change).toBe('-80%')
   })
 })

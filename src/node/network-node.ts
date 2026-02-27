@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import type { NodeConfig, MqttConfig } from '../config/config.js'
+import type { NodeConfig, MqttConfig, MinerConfigSchema } from '../config/config.js'
 import type { NodeIdentity } from '../shared/crypto-types.js'
 import type { ValidatedMessage, MerkleMessage } from '../shared/mqtt-types.js'
 import { TOPICS } from '../shared/mqtt-types.js'
@@ -8,6 +8,8 @@ import type { CachedPattern } from './cache.js'
 import { KeypairManager } from './keypair-manager.js'
 import { NetworkMqttClient } from './mqtt-client.js'
 import { PatternProposer } from './proposer.js'
+import { PatternMiner } from '../miner/pattern-miner.js'
+import type { Observation, MinedPattern } from '../miner/miner-types.js'
 import type { PatternContent, PatternCategory } from '../shared/pattern-types.js'
 
 export interface NetworkNodeEvents {
@@ -15,6 +17,8 @@ export interface NetworkNodeEvents {
   stopped: []
   'pattern:received': [pattern: CachedPattern]
   'pattern:proposed': [contentHash: string]
+  'pattern:mined': [pattern: MinedPattern]
+  'pattern:ready': [pattern: MinedPattern]
   'merkle:updated': [root: string, epoch: number]
   error: [error: Error]
 }
@@ -22,17 +26,20 @@ export interface NetworkNodeEvents {
 export class NetworkNode extends EventEmitter<NetworkNodeEvents> {
   private readonly nodeConfig: NodeConfig
   private readonly mqttConfig: MqttConfig
+  private readonly minerConfig: MinerConfigSchema | null
   private cache: PatternCache | null = null
   private keypairMgr: KeypairManager | null = null
   private mqttClient: NetworkMqttClient | null = null
   private proposer: PatternProposer | null = null
+  private miner: PatternMiner | null = null
   private identity: NodeIdentity | null = null
   private lastMerkleRoot: string | null = null
 
-  constructor(nodeConfig: NodeConfig, mqttConfig: MqttConfig) {
+  constructor(nodeConfig: NodeConfig, mqttConfig: MqttConfig, minerConfig?: MinerConfigSchema) {
     super()
     this.nodeConfig = nodeConfig
     this.mqttConfig = mqttConfig
+    this.minerConfig = minerConfig ?? null
   }
 
   async start(): Promise<NodeIdentity> {
@@ -79,6 +86,40 @@ export class NetworkNode extends EventEmitter<NetworkNodeEvents> {
       },
     )
 
+    // 7. Init miner if enabled
+    if (this.minerConfig?.enabled) {
+      this.miner = new PatternMiner({
+        minObservations: this.minerConfig.minObservations,
+        minConfidence: this.minerConfig.minConfidence,
+        maxObservations: this.minerConfig.maxObservations,
+      })
+
+      this.miner.on('pattern:new', (pattern) => {
+        this.emit('pattern:mined', pattern)
+      })
+
+      this.miner.on('pattern:ready', async (pattern) => {
+        this.emit('pattern:ready', pattern)
+
+        // Auto-propose if configured
+        if (this.nodeConfig.autoPropose && this.proposer) {
+          try {
+            const hash = await this.proposer.propose(
+              pattern.content,
+              pattern.category,
+              pattern.observations,
+            )
+            if (hash) {
+              this.miner?.markProposed(pattern.contentHash)
+              this.emit('pattern:proposed', hash)
+            }
+          } catch (err) {
+            this.emit('error', err instanceof Error ? err : new Error(String(err)))
+          }
+        }
+      })
+    }
+
     this.emit('started', this.identity)
     return this.identity
   }
@@ -115,6 +156,17 @@ export class NetworkNode extends EventEmitter<NetworkNodeEvents> {
   getPatterns(category?: PatternCategory): CachedPattern[] {
     if (!this.cache) return []
     return this.cache.list(category)
+  }
+
+  /** Feed an observation to the miner */
+  observe(observation: Observation): MinedPattern | null {
+    if (!this.miner) return null
+    return this.miner.ingest(observation)
+  }
+
+  /** Get the miner instance (null if not enabled) */
+  getMiner(): PatternMiner | null {
+    return this.miner
   }
 
   getIdentity(): NodeIdentity | null {

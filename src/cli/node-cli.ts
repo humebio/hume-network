@@ -16,6 +16,10 @@
  *   NODE_CATEGORIES    — Comma-separated categories (default: all)
  *   NODE_MIN_CONFIDENCE — Min confidence to propose (default: 0.5)
  *   NODE_AUTO_PROPOSE  — Auto-propose patterns (default: false)
+ *   MINER_ENABLED      — Enable the pattern miner (default: false)
+ *   MINER_MIN_OBS      — Min observations before ready (default: 3)
+ *   MINER_MIN_CONF     — Min confidence before ready (default: 0.5)
+ *   MINER_MAX_OBS      — Max observations to cap confidence (default: 20)
  */
 import { createNetworkConfig } from '../config/config.js'
 import { NetworkNode } from '../node/network-node.js'
@@ -45,6 +49,18 @@ function buildConfigFromEnv() {
         ? { autoPropose: process.env.NODE_AUTO_PROPOSE === 'true' }
         : {}),
     },
+    miner: {
+      ...(process.env.MINER_ENABLED ? { enabled: process.env.MINER_ENABLED === 'true' } : {}),
+      ...(process.env.MINER_MIN_OBS
+        ? { minObservations: parseInt(process.env.MINER_MIN_OBS, 10) }
+        : {}),
+      ...(process.env.MINER_MIN_CONF
+        ? { minConfidence: parseFloat(process.env.MINER_MIN_CONF) }
+        : {}),
+      ...(process.env.MINER_MAX_OBS
+        ? { maxObservations: parseInt(process.env.MINER_MAX_OBS, 10) }
+        : {}),
+    },
   })
 }
 
@@ -52,7 +68,7 @@ async function main() {
   const config = buildConfigFromEnv()
   log.info({ mqtt: config.mqtt.url }, 'Starting network node...')
 
-  const node = new NetworkNode(config.node, config.mqtt)
+  const node = new NetworkNode(config.node, config.mqtt, config.miner)
 
   // Wire events
   node.on('started', (identity) => {
@@ -64,6 +80,18 @@ async function main() {
   node.on('pattern:proposed', (hash) => {
     log.info({ contentHash: hash }, 'Pattern proposed')
   })
+  node.on('pattern:mined', (pattern) => {
+    log.info(
+      { hash: pattern.contentHash, category: pattern.category, observations: pattern.observations },
+      'Pattern mined',
+    )
+  })
+  node.on('pattern:ready', (pattern) => {
+    log.info(
+      { hash: pattern.contentHash, confidence: pattern.confidence, observations: pattern.observations },
+      'Pattern ready to propose',
+    )
+  })
   node.on('merkle:updated', (root, epoch) => {
     log.debug({ root: root.slice(0, 16), epoch }, 'Merkle root updated')
   })
@@ -73,8 +101,9 @@ async function main() {
 
   // Start
   const identity = await node.start()
+  const minerStatus = config.miner.enabled ? 'enabled' : 'disabled'
   log.info(
-    { nodeId: identity.nodeId, categories: config.node.categories },
+    { nodeId: identity.nodeId, categories: config.node.categories, miner: minerStatus },
     'Node ready — listening for patterns',
   )
 

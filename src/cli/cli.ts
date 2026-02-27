@@ -21,6 +21,7 @@ const USAGE = `Usage: hume-network <command> [options]
 Commands:
   propose   Propose a pattern to the network
   vote      Vote on a pattern
+  observe   Feed an observation to the pattern miner
   list      List cached patterns (local, no MQTT)
   status    Show node status (local, no MQTT)
   listen    Stream network events (JSON lines)
@@ -52,6 +53,9 @@ async function main() {
       break
     case 'vote':
       await import('./cmd-vote.js')
+      break
+    case 'observe':
+      await import('./cmd-observe.js')
       break
     case 'list':
       await import('./cmd-list.js')
