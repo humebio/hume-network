@@ -5,12 +5,14 @@ import { TOPICS } from '../shared/mqtt-types.js'
 import type {
   ProposeMessage,
   VoteMessage,
+  SyncRequest,
   ValidatedMessage,
   MerkleMessage,
 } from '../shared/mqtt-types.js'
 import { NetworkMqttClient } from '../node/mqtt-client.js'
 import { PatternStore } from './pg-store.js'
 import { PatternLifecycle } from './lifecycle.js'
+import { SyncResponder } from './sync-responder.js'
 import { signPayload } from '../crypto/sign.js'
 import type { NodeKeypair } from '../shared/crypto-types.js'
 
@@ -19,6 +21,7 @@ export interface HubServiceEvents {
   stopped: []
   'proposal:received': [patternId: string, duplicate: boolean]
   'vote:received': [patternId: string, promoted: boolean, rejected: boolean]
+  'sync:responded': [nodeId: string, patternCount: number]
   'merkle:published': [root: string, epoch: number]
   error: [error: Error]
 }
@@ -31,6 +34,7 @@ export class HubService extends EventEmitter<HubServiceEvents> {
   private store: PatternStore | null = null
   private mqttClient: NetworkMqttClient | null = null
   private lifecycle: PatternLifecycle | null = null
+  private syncResponder: SyncResponder | null = null
   private merkleTimer: ReturnType<typeof setInterval> | null = null
   private epoch = 0
 
@@ -59,23 +63,34 @@ export class HubService extends EventEmitter<HubServiceEvents> {
     this.mqttClient = new NetworkMqttClient(this.mqttConfig)
     await this.mqttClient.connect(`hub-${this.identity.nodeId}`)
 
-    // 4. Subscribe to node messages
-    await this.mqttClient.subscribe([TOPICS.PROPOSE, TOPICS.VOTE])
+    // 4. Init sync responder
+    this.syncResponder = new SyncResponder({
+      store: this.store,
+      lifecycle: this.lifecycle,
+      mqtt: this.mqttClient,
+      identity: this.identity,
+      keypair: this.keypair,
+    })
 
-    // 5. Handle incoming messages
+    // 5. Subscribe to node messages
+    await this.mqttClient.subscribe([TOPICS.PROPOSE, TOPICS.VOTE, TOPICS.SYNC_REQUEST])
+
+    // 6. Handle incoming messages
     this.mqttClient.on('message', (_topic, msg) => {
       try {
         if (msg.type === 'propose') {
           this.handlePropose(msg as ProposeMessage)
         } else if (msg.type === 'vote') {
           this.handleVote(msg as VoteMessage)
+        } else if (msg.type === 'sync_request') {
+          this.handleSyncRequest(msg as SyncRequest)
         }
       } catch (err) {
         this.emit('error', err instanceof Error ? err : new Error(String(err)))
       }
     })
 
-    // 6. Start merkle timer
+    // 7. Start merkle timer
     this.merkleTimer = setInterval(
       () => this.publishMerkle(),
       this.hubConfig.merkleIntervalMs,
@@ -101,6 +116,16 @@ export class HubService extends EventEmitter<HubServiceEvents> {
       msg.localObservations,
     )
     this.emit('proposal:received', result.patternId, result.duplicate)
+  }
+
+  private async handleSyncRequest(msg: SyncRequest): Promise<void> {
+    if (!this.syncResponder) return
+    try {
+      const count = await this.syncResponder.handleSyncRequest(msg)
+      this.emit('sync:responded', msg.nodeId, count)
+    } catch (err) {
+      this.emit('error', err instanceof Error ? err : new Error(String(err)))
+    }
   }
 
   private async handleVote(msg: VoteMessage): Promise<void> {
