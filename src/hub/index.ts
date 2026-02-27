@@ -10,3 +10,4 @@ export {
   DEFAULT_SCORE,
   SCORE_FLOOR,
 } from './reputation-store.js'
+export { createHttpServer, startHttpServer, type HttpServerDeps } from './http-server.js'

@@ -16,6 +16,8 @@ import { ReputationStore } from './reputation-store.js'
 import { SyncResponder } from './sync-responder.js'
 import { signPayload } from '../crypto/sign.js'
 import type { NodeKeypair } from '../shared/crypto-types.js'
+import { createHttpServer, startHttpServer } from './http-server.js'
+import type { Server } from 'node:http'
 
 export interface HubServiceEvents {
   started: []
@@ -40,6 +42,7 @@ export class HubService extends EventEmitter<HubServiceEvents> {
   private syncResponder: SyncResponder | null = null
   private merkleTimer: ReturnType<typeof setInterval> | null = null
   private gcTimer: ReturnType<typeof setInterval> | null = null
+  private httpServer: Server | null = null
   private epoch = 0
 
   constructor(
@@ -110,12 +113,27 @@ export class HubService extends EventEmitter<HubServiceEvents> {
       this.hubConfig.gcIntervalMs,
     )
 
+    // 9. Start HTTP server (if port > 0)
+    if (this.hubConfig.httpPort > 0) {
+      const app = createHttpServer({
+        patternStore: this.store,
+        reputationStore: this.reputationStore,
+        lifecycle: this.lifecycle,
+        getEpoch: () => this.epoch,
+      })
+      this.httpServer = await startHttpServer(app, this.hubConfig.httpPort)
+    }
+
     this.emit('started')
   }
 
   async stop(): Promise<void> {
     if (this.merkleTimer) clearInterval(this.merkleTimer)
     if (this.gcTimer) clearInterval(this.gcTimer)
+    if (this.httpServer) {
+      await new Promise<void>((resolve) => this.httpServer!.close(() => resolve()))
+      this.httpServer = null
+    }
     await this.mqttClient?.disconnect()
     await this.reputationStore?.close()
     await this.store?.close()

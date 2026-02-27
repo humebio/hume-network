@@ -46,6 +46,9 @@ function buildConfigFromEnv() {
       ...(process.env.HUB_MERKLE_INTERVAL_MS
         ? { merkleIntervalMs: parseInt(process.env.HUB_MERKLE_INTERVAL_MS, 10) }
         : {}),
+      ...(process.env.HUB_HTTP_PORT
+        ? { httpPort: parseInt(process.env.HUB_HTTP_PORT, 10) }
+        : {}),
     },
   })
 }
@@ -64,7 +67,10 @@ async function main() {
 
   // Wire events
   hub.on('started', () => {
-    log.info({ nodeId: identity.nodeId }, 'Hub online — listening for proposals and votes')
+    log.info(
+      { nodeId: identity.nodeId, httpPort: hubConfig.httpPort },
+      'Hub online — listening for proposals and votes',
+    )
   })
   hub.on('proposal:received', (patternId, duplicate) => {
     log.info({ patternId, duplicate }, duplicate ? 'Duplicate proposal' : 'New proposal received')
