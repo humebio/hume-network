@@ -5,6 +5,7 @@
  * One-shot commands (connect → act → disconnect):
  *   hume-network propose   — Propose a pattern to the network
  *   hume-network vote      — Vote on a pattern
+ *   hume-network sync      — Request sync from hub (bloom filter gossip)
  *
  * Local-only commands (no MQTT needed):
  *   hume-network list      — List cached patterns
@@ -21,6 +22,7 @@ const USAGE = `Usage: hume-network <command> [options]
 Commands:
   propose   Propose a pattern to the network
   vote      Vote on a pattern
+  sync      Request sync from hub (bloom filter gossip)
   observe   Feed an observation to the pattern miner
   list      List cached patterns (local, no MQTT)
   status    Show node status (local, no MQTT)
@@ -53,6 +55,9 @@ async function main() {
       break
     case 'vote':
       await import('./cmd-vote.js')
+      break
+    case 'sync':
+      await import('./cmd-sync.js')
       break
     case 'observe':
       await import('./cmd-observe.js')

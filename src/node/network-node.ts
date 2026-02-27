@@ -1,13 +1,14 @@
 import { EventEmitter } from 'node:events'
 import type { NodeConfig, MqttConfig, MinerConfigSchema } from '../config/config.js'
 import type { NodeIdentity } from '../shared/crypto-types.js'
-import type { ValidatedMessage, MerkleMessage } from '../shared/mqtt-types.js'
+import type { ValidatedMessage, MerkleMessage, SyncResponse } from '../shared/mqtt-types.js'
 import { TOPICS } from '../shared/mqtt-types.js'
 import { PatternCache } from './cache.js'
 import type { CachedPattern } from './cache.js'
 import { KeypairManager } from './keypair-manager.js'
 import { NetworkMqttClient } from './mqtt-client.js'
 import { PatternProposer } from './proposer.js'
+import { SyncManager } from './sync-manager.js'
 import { PatternMiner } from '../miner/pattern-miner.js'
 import type { Observation, MinedPattern } from '../miner/miner-types.js'
 import type { PatternContent, PatternCategory } from '../shared/pattern-types.js'
@@ -20,6 +21,8 @@ export interface NetworkNodeEvents {
   'pattern:mined': [pattern: MinedPattern]
   'pattern:ready': [pattern: MinedPattern]
   'merkle:updated': [root: string, epoch: number]
+  'sync:requested': []
+  'sync:completed': [receivedCount: number]
   error: [error: Error]
 }
 
@@ -32,6 +35,7 @@ export class NetworkNode extends EventEmitter<NetworkNodeEvents> {
   private mqttClient: NetworkMqttClient | null = null
   private proposer: PatternProposer | null = null
   private miner: PatternMiner | null = null
+  private syncManager: SyncManager | null = null
   private identity: NodeIdentity | null = null
   private lastMerkleRoot: string | null = null
 
@@ -68,6 +72,8 @@ export class NetworkNode extends EventEmitter<NetworkNodeEvents> {
           this.handleValidated(msg as ValidatedMessage)
         } else if (msg.type === 'merkle') {
           this.handleMerkle(msg as MerkleMessage)
+        } else if (msg.type === 'sync_response') {
+          this.handleSyncResponse(msg as SyncResponse)
         }
       } catch (err) {
         this.emit('error', err instanceof Error ? err : new Error(String(err)))
@@ -86,7 +92,19 @@ export class NetworkNode extends EventEmitter<NetworkNodeEvents> {
       },
     )
 
-    // 7. Init miner if enabled
+    // 7. Init sync manager
+    this.syncManager = new SyncManager({
+      cache: this.cache,
+      mqtt: this.mqttClient,
+      identity: this.identity,
+      keypair: this.keypairMgr.getKeypair(),
+    })
+    this.syncManager.on('sync:requested', () => this.emit('sync:requested'))
+    this.syncManager.on('sync:completed', (count) => this.emit('sync:completed', count))
+    this.syncManager.on('sync:error', (err) => this.emit('error', err))
+    this.syncManager.start(this.nodeConfig.syncIntervalMs)
+
+    // 8. Init miner if enabled
     if (this.minerConfig?.enabled) {
       this.miner = new PatternMiner({
         minObservations: this.minerConfig.minObservations,
@@ -125,9 +143,16 @@ export class NetworkNode extends EventEmitter<NetworkNodeEvents> {
   }
 
   async stop(): Promise<void> {
+    this.syncManager?.stop()
     await this.mqttClient?.disconnect()
     this.cache?.close()
     this.emit('stopped')
+  }
+
+  /** Trigger a one-shot sync request */
+  async requestSync(): Promise<void> {
+    if (!this.syncManager) throw new Error('Node not started')
+    await this.syncManager.requestSync()
   }
 
   /** Propose a local pattern to the network */
@@ -191,6 +216,12 @@ export class NetworkNode extends EventEmitter<NetworkNodeEvents> {
 
   private handleMerkle(msg: MerkleMessage): void {
     this.lastMerkleRoot = msg.root
+    this.syncManager?.setLastMerkleRoot(msg.root)
     this.emit('merkle:updated', msg.root, msg.epoch)
+  }
+
+  private handleSyncResponse(msg: SyncResponse): void {
+    if (!this.syncManager) return
+    this.syncManager.handleSyncResponse(msg)
   }
 }

@@ -86,7 +86,7 @@ describe('HubService', () => {
     const mqtt = await import('mqtt')
     const mockClient = (mqtt as unknown as { __mockClient: { subscribe: ReturnType<typeof vi.fn> } }).__mockClient
     expect(mockClient.subscribe).toHaveBeenCalledWith(
-      ['hume/patterns/propose', 'hume/patterns/vote'],
+      ['hume/patterns/propose', 'hume/patterns/vote', 'hume/patterns/sync/request'],
       expect.any(Function),
     )
   })
