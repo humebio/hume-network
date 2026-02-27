@@ -50,11 +50,26 @@ export const nodeConfigSchema = z.object({
 
 export type NodeConfig = z.infer<typeof nodeConfigSchema>
 
+// ── Miner config ───────────────────────────────────────────────
+export const minerConfigSchema = z.object({
+  /** Enable the pattern miner */
+  enabled: z.boolean().default(false),
+  /** Min observations before a pattern is ready to propose */
+  minObservations: z.number().int().positive().default(3),
+  /** Min confidence before a pattern is ready to propose */
+  minConfidence: z.number().min(0).max(1).default(0.5),
+  /** Max observations to cap confidence at 1.0 */
+  maxObservations: z.number().int().positive().default(20),
+})
+
+export type MinerConfigSchema = z.infer<typeof minerConfigSchema>
+
 // ── Full network config ─────────────────────────────────────────
 export const networkConfigSchema = z.object({
   mqtt: mqttConfigSchema.default({}),
   hub: hubConfigSchema.optional(),
   node: nodeConfigSchema.default({}),
+  miner: minerConfigSchema.default({}),
 })
 
 export type NetworkConfig = z.infer<typeof networkConfigSchema>
