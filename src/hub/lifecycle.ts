@@ -4,6 +4,8 @@ import { computeMerkleRoot } from '../crypto/merkle.js'
 import type { PatternStore } from './pg-store.js'
 import type { HubConfig } from '../config/config.js'
 import type { Pattern, PatternContent, PatternCategory } from '../shared/pattern-types.js'
+import type { ReputationStore } from './reputation-store.js'
+import { REPUTATION_DELTAS, DEFAULT_SCORE } from './reputation-store.js'
 
 export interface ProposalResult {
   patternId: string
@@ -22,10 +24,12 @@ export interface VoteResult {
 export class PatternLifecycle {
   private readonly store: PatternStore
   private readonly config: HubConfig
+  private readonly reputationStore?: ReputationStore
 
-  constructor(store: PatternStore, config: HubConfig) {
+  constructor(store: PatternStore, config: HubConfig, reputationStore?: ReputationStore) {
     this.store = store
     this.config = config
+    this.reputationStore = reputationStore
   }
 
   /** Handle a new pattern proposal from a node */
@@ -83,7 +87,25 @@ export class PatternLifecycle {
     let rejected = false
 
     if (totalVotes >= this.config.minVotesForValidation) {
-      const ratio = votesFor / totalVotes
+      let ratio: number
+
+      if (this.reputationStore) {
+        // Weighted voting: sum scores per side
+        const voters = await this.reputationStore.getVotersByPattern(patternId)
+        let weightedFor = 0
+        let weightedAgainst = 0
+        for (const v of voters) {
+          if (v.vote === 'abstain') continue
+          const score = await this.reputationStore.getScore(v.nodeId)
+          if (v.vote === 'for') weightedFor += score
+          else weightedAgainst += score
+        }
+        const weightedTotal = weightedFor + weightedAgainst
+        ratio = weightedTotal > 0 ? weightedFor / weightedTotal : 0
+      } else {
+        ratio = votesFor / totalVotes
+      }
+
       if (ratio >= this.config.voteThreshold) {
         // Promote
         const weight = Math.round(ratio * totalVotes)
@@ -96,7 +118,39 @@ export class PatternLifecycle {
       }
     }
 
+    // Update reputations on final decision
+    if ((promoted || rejected) && this.reputationStore) {
+      await this.updateReputations(patternId, promoted)
+    }
+
     return { patternId, votesFor, votesAgainst, promoted, rejected }
+  }
+
+  /** Adjust proposer + voter reputation after pattern promotion/rejection */
+  private async updateReputations(patternId: string, promoted: boolean): Promise<void> {
+    if (!this.reputationStore) return
+
+    // Get the pattern to find proposer
+    const pattern = await this.store.get(patternId)
+    if (!pattern) return
+
+    // Adjust proposer
+    const proposerDelta = promoted
+      ? REPUTATION_DELTAS.PROPOSE_VALIDATED
+      : REPUTATION_DELTAS.PROPOSE_REJECTED
+    const proposerReason = promoted ? 'propose_validated' : 'propose_rejected'
+    await this.reputationStore.adjustScore(pattern.proposerNodeId, proposerDelta, proposerReason, patternId)
+
+    // Adjust voters
+    const voters = await this.reputationStore.getVotersByPattern(patternId)
+    const winningSide = promoted ? 'for' : 'against'
+    for (const v of voters) {
+      if (v.vote === 'abstain') continue
+      const correct = v.vote === winningSide
+      const delta = correct ? REPUTATION_DELTAS.VOTE_CORRECT : REPUTATION_DELTAS.VOTE_INCORRECT
+      const reason = correct ? 'vote_correct' : 'vote_incorrect'
+      await this.reputationStore.adjustScore(v.nodeId, delta, reason, patternId)
+    }
   }
 
   /** Expire stale proposals that have been sitting too long */

@@ -151,6 +151,22 @@ describe('HubService', () => {
           ],
         })
       }
+      // Reputation: SELECT score
+      if (typeof sql === 'string' && sql.includes('SELECT score FROM node_reputation')) {
+        return Promise.resolve({ rows: [] }) // default score
+      }
+      // Reputation: SELECT voters
+      if (typeof sql === 'string' && sql.includes('SELECT node_id, vote FROM votes')) {
+        return Promise.resolve({ rows: [{ node_id: 'node_3', vote: 'for' }] })
+      }
+      // Reputation: UPSERT node_reputation
+      if (typeof sql === 'string' && sql.includes('INSERT INTO node_reputation')) {
+        return Promise.resolve({ rows: [{ score: 1.1 }] })
+      }
+      // Reputation: INSERT history
+      if (typeof sql === 'string' && sql.includes('INSERT INTO reputation_history')) {
+        return Promise.resolve({ rows: [] })
+      }
       return Promise.resolve({ rows: [] })
     })
 
