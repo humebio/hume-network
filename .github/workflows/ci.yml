@@ -28,6 +28,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
+      - name: Rebuild native modules
+        run: pnpm rebuild
+
       - name: Typecheck
         run: pnpm typecheck
 
