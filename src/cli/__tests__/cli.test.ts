@@ -228,6 +228,103 @@ describe('vote validation', () => {
   })
 })
 
+// ── Observe input mapping ────────────────────────────────────────
+describe('observe input mapping', () => {
+  it('maps flat JSON to Observation structure', () => {
+    const input = {
+      category: 'developer' as const,
+      time: 'morning' as const,
+      activity: 'coding',
+      state: 'focused',
+      actionType: 'workflow' as const,
+      actionDescription: 'run tests before commit',
+      metric: 'ci_failures',
+      change: '-80%',
+    }
+
+    const observation = {
+      timestamp: new Date().toISOString(),
+      category: input.category,
+      context: {
+        time: input.time,
+        activity: input.activity,
+        state: input.state,
+      },
+      action: {
+        type: input.actionType,
+        description: input.actionDescription,
+      },
+      outcome: {
+        metric: input.metric,
+        change: input.change,
+      },
+    }
+
+    expect(observation.category).toBe('developer')
+    expect(observation.context.time).toBe('morning')
+    expect(observation.context.state).toBe('focused')
+    expect(observation.action.type).toBe('workflow')
+    expect(observation.action.description).toBe('run tests before commit')
+    expect(observation.outcome.metric).toBe('ci_failures')
+  })
+
+  it('omits state when not provided', () => {
+    const input: Record<string, unknown> = {
+      category: 'developer',
+      time: 'morning',
+      activity: 'coding',
+      actionType: 'workflow',
+      actionDescription: 'run tests',
+      metric: 'ci_failures',
+      change: '-80%',
+    }
+
+    const context = {
+      time: input.time,
+      activity: input.activity,
+      state: input.state,
+    }
+
+    expect(context.state).toBeUndefined()
+  })
+})
+
+describe('observe validation', () => {
+  const requiredFields = [
+    'category',
+    'time',
+    'activity',
+    'actionType',
+    'actionDescription',
+    'metric',
+    'change',
+  ] as const
+
+  it('identifies all required fields', () => {
+    const complete = {
+      category: 'developer',
+      time: 'morning',
+      activity: 'coding',
+      actionType: 'workflow',
+      actionDescription: 'run tests',
+      metric: 'ci_failures',
+      change: '-80%',
+    }
+
+    for (const field of requiredFields) {
+      expect(complete[field]).toBeDefined()
+    }
+  })
+
+  it('detects missing required fields', () => {
+    const incomplete = { category: 'developer', time: 'morning' } as Record<string, unknown>
+    const missing = requiredFields.filter((f) => incomplete[f] === undefined)
+    expect(missing.length).toBeGreaterThan(0)
+    expect(missing).toContain('actionType')
+    expect(missing).toContain('metric')
+  })
+})
+
 // ── List category validation ───────────────────────────────────
 describe('list category validation', () => {
   const VALID_CATEGORIES = ['productivity', 'developer', 'trading', 'automation', 'tools']
