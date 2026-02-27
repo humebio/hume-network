@@ -48,6 +48,7 @@ const hubConfig: HubConfig = {
   proposalTtlMs: 86400000,
   merkleIntervalMs: 60000,
   gcIntervalMs: 3600000,
+  httpPort: 0, // disabled in tests
 }
 
 const mqttConfig: MqttConfig = {

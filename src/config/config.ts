@@ -26,6 +26,8 @@ export const hubConfigSchema = z.object({
   merkleIntervalMs: z.number().int().positive().default(5 * 60 * 1000), // 5min
   /** GC interval for expiring/purging stale patterns (ms) */
   gcIntervalMs: z.number().int().positive().default(60 * 60 * 1000), // 1h
+  /** HTTP API port (0 = disabled) */
+  httpPort: z.number().int().nonnegative().default(3400),
 })
 
 export type HubConfig = z.infer<typeof hubConfigSchema>

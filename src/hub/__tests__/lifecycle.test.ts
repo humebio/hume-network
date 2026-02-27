@@ -12,6 +12,7 @@ const hubConfig: HubConfig = {
   proposalTtlMs: 86400000,
   merkleIntervalMs: 300000,
   gcIntervalMs: 3600000,
+  httpPort: 0,
 }
 
 const testContent: PatternContent = {
