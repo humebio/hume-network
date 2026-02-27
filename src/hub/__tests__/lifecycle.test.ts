@@ -3,6 +3,7 @@ import { PatternLifecycle } from '../lifecycle.js'
 import type { HubConfig } from '../../config/config.js'
 import type { PatternContent } from '../../shared/pattern-types.js'
 import { hashContent } from '../../crypto/hash.js'
+import { REPUTATION_DELTAS } from '../reputation-store.js'
 
 const hubConfig: HubConfig = {
   pgUrl: 'postgresql://localhost:5432/test',
@@ -128,5 +129,178 @@ describe('PatternLifecycle', () => {
     const { root, count } = await lifecycle.computeMerkleRoot()
     expect(root).toBe('')
     expect(count).toBe(0)
+  })
+
+  // ── No reputation updates without reputationStore ───────────
+  it('no reputation updates when reputationStore absent', async () => {
+    store.recordVote.mockResolvedValue({ votesFor: 3, votesAgainst: 0 })
+    const result = await lifecycle.handleVote('pat_001', 'node_3', 'for', 5)
+    expect(result.promoted).toBe(true)
+    // No reputation calls — lifecycle has no reputationStore
+    expect(store.updateStatus).toHaveBeenCalledWith('pat_001', 'validated', 3)
+  })
+})
+
+// ── Reputation-weighted voting ──────────────────────────────────
+function makeMockReputationStore(scores: Record<string, number> = {}) {
+  return {
+    getScore: vi.fn((nodeId: string) => Promise.resolve(scores[nodeId] ?? 1.0)),
+    adjustScore: vi.fn().mockResolvedValue(1.0),
+    getVotersByPattern: vi.fn().mockResolvedValue([]),
+    getHistory: vi.fn().mockResolvedValue([]),
+    init: vi.fn(),
+    close: vi.fn(),
+  } as any
+}
+
+describe('PatternLifecycle — Reputation', () => {
+  let store: ReturnType<typeof makeMockStore>
+  let repStore: ReturnType<typeof makeMockReputationStore>
+
+  beforeEach(() => {
+    store = makeMockStore()
+  })
+
+  it('weighted voting: high-rep for votes promote despite count tie', async () => {
+    // 2 for (score 2.0 each = 4.0) vs 2 against (score 0.5 each = 1.0)
+    // weighted ratio = 4.0 / 5.0 = 0.8 >= 0.6 → promote
+    repStore = makeMockReputationStore({ n1: 2.0, n2: 2.0, n3: 0.5, n4: 0.5 })
+    repStore.getVotersByPattern.mockResolvedValue([
+      { nodeId: 'n1', vote: 'for' },
+      { nodeId: 'n2', vote: 'for' },
+      { nodeId: 'n3', vote: 'against' },
+      { nodeId: 'n4', vote: 'against' },
+    ])
+    store.recordVote.mockResolvedValue({ votesFor: 2, votesAgainst: 2 })
+    store.get.mockResolvedValue({ id: 'pat_1', proposerNodeId: 'proposer_1' })
+
+    const lifecycle = new PatternLifecycle(store, { ...hubConfig, minVotesForValidation: 3 }, repStore)
+    const result = await lifecycle.handleVote('pat_1', 'n4', 'against', 1)
+
+    expect(result.promoted).toBe(true)
+    expect(store.updateStatus).toHaveBeenCalled()
+  })
+
+  it('weighted voting: low-rep for votes get rejected despite count majority', async () => {
+    // 3 for (score 0.2 each = 0.6) vs 1 against (score 3.0 = 3.0)
+    // weighted ratio = 0.6 / 3.6 = 0.167 < 0.4 → reject
+    repStore = makeMockReputationStore({ n1: 0.2, n2: 0.2, n3: 0.2, n4: 3.0 })
+    repStore.getVotersByPattern.mockResolvedValue([
+      { nodeId: 'n1', vote: 'for' },
+      { nodeId: 'n2', vote: 'for' },
+      { nodeId: 'n3', vote: 'for' },
+      { nodeId: 'n4', vote: 'against' },
+    ])
+    store.recordVote.mockResolvedValue({ votesFor: 3, votesAgainst: 1 })
+    store.get.mockResolvedValue({ id: 'pat_1', proposerNodeId: 'proposer_1' })
+
+    const lifecycle = new PatternLifecycle(store, { ...hubConfig, minVotesForValidation: 3 }, repStore)
+    const result = await lifecycle.handleVote('pat_1', 'n4', 'against', 1)
+
+    expect(result.rejected).toBe(true)
+    expect(result.promoted).toBe(false)
+  })
+
+  it('proposer rewarded on validated pattern (+0.1)', async () => {
+    repStore = makeMockReputationStore()
+    repStore.getVotersByPattern.mockResolvedValue([
+      { nodeId: 'n1', vote: 'for' },
+      { nodeId: 'n2', vote: 'for' },
+      { nodeId: 'n3', vote: 'for' },
+    ])
+    store.recordVote.mockResolvedValue({ votesFor: 3, votesAgainst: 0 })
+    store.get.mockResolvedValue({ id: 'pat_1', proposerNodeId: 'proposer_1' })
+
+    const lifecycle = new PatternLifecycle(store, hubConfig, repStore)
+    await lifecycle.handleVote('pat_1', 'n3', 'for', 1)
+
+    expect(repStore.adjustScore).toHaveBeenCalledWith(
+      'proposer_1', REPUTATION_DELTAS.PROPOSE_VALIDATED, 'propose_validated', 'pat_1',
+    )
+  })
+
+  it('proposer penalized on rejected pattern (-0.2)', async () => {
+    repStore = makeMockReputationStore()
+    repStore.getVotersByPattern.mockResolvedValue([
+      { nodeId: 'n1', vote: 'against' },
+      { nodeId: 'n2', vote: 'against' },
+      { nodeId: 'n3', vote: 'against' },
+    ])
+    store.recordVote.mockResolvedValue({ votesFor: 0, votesAgainst: 3 })
+    store.get.mockResolvedValue({ id: 'pat_1', proposerNodeId: 'proposer_1' })
+
+    const lifecycle = new PatternLifecycle(store, hubConfig, repStore)
+    await lifecycle.handleVote('pat_1', 'n3', 'against', 1)
+
+    expect(repStore.adjustScore).toHaveBeenCalledWith(
+      'proposer_1', REPUTATION_DELTAS.PROPOSE_REJECTED, 'propose_rejected', 'pat_1',
+    )
+  })
+
+  it('correct voters rewarded (+0.05)', async () => {
+    repStore = makeMockReputationStore()
+    repStore.getVotersByPattern.mockResolvedValue([
+      { nodeId: 'n1', vote: 'for' },
+      { nodeId: 'n2', vote: 'for' },
+      { nodeId: 'n3', vote: 'for' },
+    ])
+    store.recordVote.mockResolvedValue({ votesFor: 3, votesAgainst: 0 })
+    store.get.mockResolvedValue({ id: 'pat_1', proposerNodeId: 'proposer_1' })
+
+    const lifecycle = new PatternLifecycle(store, hubConfig, repStore)
+    await lifecycle.handleVote('pat_1', 'n3', 'for', 1)
+
+    // All 3 voters voted 'for' on a promoted pattern → correct
+    expect(repStore.adjustScore).toHaveBeenCalledWith(
+      'n1', REPUTATION_DELTAS.VOTE_CORRECT, 'vote_correct', 'pat_1',
+    )
+    expect(repStore.adjustScore).toHaveBeenCalledWith(
+      'n2', REPUTATION_DELTAS.VOTE_CORRECT, 'vote_correct', 'pat_1',
+    )
+    expect(repStore.adjustScore).toHaveBeenCalledWith(
+      'n3', REPUTATION_DELTAS.VOTE_CORRECT, 'vote_correct', 'pat_1',
+    )
+  })
+
+  it('wrong voters penalized (-0.05)', async () => {
+    // 1 'for' (score 0.2) vs 3 'against' (score 1.0)
+    // weighted: 0.2 / 3.2 = 0.0625 < 0.4 → rejected
+    repStore = makeMockReputationStore({ n1: 0.2, n2: 1.0, n3: 1.0, n4: 1.0 })
+    repStore.getVotersByPattern.mockResolvedValue([
+      { nodeId: 'n1', vote: 'for' },
+      { nodeId: 'n2', vote: 'against' },
+      { nodeId: 'n3', vote: 'against' },
+      { nodeId: 'n4', vote: 'against' },
+    ])
+    store.recordVote.mockResolvedValue({ votesFor: 1, votesAgainst: 3 })
+    store.get.mockResolvedValue({ id: 'pat_1', proposerNodeId: 'proposer_1' })
+
+    const lifecycle = new PatternLifecycle(store, { ...hubConfig, minVotesForValidation: 3 }, repStore)
+    await lifecycle.handleVote('pat_1', 'n4', 'against', 1)
+
+    // n1 voted 'for' on a rejected pattern → wrong side
+    expect(repStore.adjustScore).toHaveBeenCalledWith(
+      'n1', REPUTATION_DELTAS.VOTE_INCORRECT, 'vote_incorrect', 'pat_1',
+    )
+  })
+
+  it('abstain voters skipped', async () => {
+    repStore = makeMockReputationStore()
+    repStore.getVotersByPattern.mockResolvedValue([
+      { nodeId: 'n1', vote: 'for' },
+      { nodeId: 'n2', vote: 'for' },
+      { nodeId: 'n3', vote: 'for' },
+      { nodeId: 'n4', vote: 'abstain' },
+    ])
+    store.recordVote.mockResolvedValue({ votesFor: 3, votesAgainst: 0 })
+    store.get.mockResolvedValue({ id: 'pat_1', proposerNodeId: 'proposer_1' })
+
+    const lifecycle = new PatternLifecycle(store, hubConfig, repStore)
+    await lifecycle.handleVote('pat_1', 'n3', 'for', 1)
+
+    // n4 abstained — should not appear in adjustScore calls (except proposer call)
+    const adjustCalls = repStore.adjustScore.mock.calls
+    const n4Calls = adjustCalls.filter((c: any[]) => c[0] === 'n4')
+    expect(n4Calls).toHaveLength(0)
   })
 })
