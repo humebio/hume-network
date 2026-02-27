@@ -118,6 +118,8 @@ export class HubService extends EventEmitter<HubServiceEvents> {
       const app = createHttpServer({
         patternStore: this.store,
         reputationStore: this.reputationStore,
+        lifecycle: this.lifecycle,
+        getEpoch: () => this.epoch,
       })
       this.httpServer = await startHttpServer(app, this.hubConfig.httpPort)
     }

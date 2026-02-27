@@ -3,15 +3,18 @@ import type { Server } from 'node:http'
 import type { PatternStore } from './pg-store.js'
 import type { ReputationStore } from './reputation-store.js'
 import type { PatternStatus } from '../shared/pattern-types.js'
+import type { PatternLifecycle } from './lifecycle.js'
 
 export interface HttpServerDeps {
   patternStore: PatternStore
   reputationStore: ReputationStore
+  lifecycle: PatternLifecycle
+  getEpoch: () => number
 }
 
 export function createHttpServer(deps: HttpServerDeps) {
   const app = express()
-  const { patternStore, reputationStore } = deps
+  const { patternStore, reputationStore, lifecycle, getEpoch } = deps
 
   // ── Health ──────────────────────────────────────────────────
   app.get('/health', (_req: Request, res: Response) => {
@@ -72,6 +75,48 @@ export function createHttpServer(deps: HttpServerDeps) {
       res.json({ patternId, voters, count: voters.length })
     } catch (err) {
       res.status(500).json({ error: 'Failed to fetch voters' })
+    }
+  })
+
+  // ── Merkle ─────────────────────────────────────────────────
+  app.get('/api/merkle', async (_req: Request, res: Response) => {
+    try {
+      const { root, count } = await lifecycle.computeMerkleRoot()
+      res.json({ root, patternCount: count, epoch: getEpoch() })
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to compute merkle root' })
+    }
+  })
+
+  // ── Nodes ─────────────────────────────────────────────────
+  app.get('/api/nodes', async (_req: Request, res: Response) => {
+    try {
+      const nodeIds = await patternStore.getDistinctNodeIds()
+      const nodes = await Promise.all(
+        nodeIds.map(async (nodeId) => ({
+          nodeId,
+          score: await reputationStore.getScore(nodeId),
+        })),
+      )
+      res.json({ nodes, count: nodes.length })
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to fetch nodes' })
+    }
+  })
+
+  // ── Stats ─────────────────────────────────────────────────
+  app.get('/api/stats', async (_req: Request, res: Response) => {
+    try {
+      const patternCounts = await patternStore.countByStatus()
+      const totalVotes = await patternStore.totalVoteCount()
+      const nodeIds = await patternStore.getDistinctNodeIds()
+      res.json({
+        patterns: patternCounts,
+        totalVotes,
+        totalNodes: nodeIds.length,
+      })
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to fetch stats' })
     }
   })
 

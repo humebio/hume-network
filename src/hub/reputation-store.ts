@@ -153,6 +153,16 @@ export class ReputationStore {
     }))
   }
 
+  async getAllScores(): Promise<Array<{ nodeId: string; score: number }>> {
+    const { rows } = await this.pool.query(
+      'SELECT node_id, score FROM node_reputation ORDER BY score DESC',
+    )
+    return rows.map((r: { node_id: string; score: number }) => ({
+      nodeId: r.node_id,
+      score: r.score,
+    }))
+  }
+
   async close(): Promise<void> {
     await this.pool.end()
   }

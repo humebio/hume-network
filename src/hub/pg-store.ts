@@ -175,6 +175,31 @@ export class PatternStore {
     return rows.map((r) => this.rowToPattern(r))
   }
 
+  async countByStatus(): Promise<Record<string, number>> {
+    const { rows } = await this.pool.query(
+      'SELECT status, COUNT(*)::int as count FROM patterns GROUP BY status',
+    )
+    const counts: Record<string, number> = {}
+    for (const r of rows) counts[r.status] = r.count
+    return counts
+  }
+
+  async getDistinctNodeIds(): Promise<string[]> {
+    const { rows } = await this.pool.query(
+      `SELECT DISTINCT node_id FROM (
+        SELECT proposer_node_id AS node_id FROM patterns
+        UNION
+        SELECT node_id FROM votes
+      ) t ORDER BY node_id`,
+    )
+    return rows.map((r: { node_id: string }) => r.node_id)
+  }
+
+  async totalVoteCount(): Promise<number> {
+    const { rows } = await this.pool.query('SELECT COUNT(*)::int as count FROM votes')
+    return rows[0].count
+  }
+
   async close(): Promise<void> {
     await this.pool.end()
   }

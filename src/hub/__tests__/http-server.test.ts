@@ -6,6 +6,9 @@ function makeMockPatternStore() {
   return {
     get: vi.fn(),
     listByStatus: vi.fn().mockResolvedValue([]),
+    countByStatus: vi.fn().mockResolvedValue({}),
+    getDistinctNodeIds: vi.fn().mockResolvedValue([]),
+    totalVoteCount: vi.fn().mockResolvedValue(0),
   } as any
 }
 
@@ -17,16 +20,31 @@ function makeMockReputationStore() {
   } as any
 }
 
+function makeMockLifecycle() {
+  return {
+    computeMerkleRoot: vi.fn().mockResolvedValue({ root: 'abc123', count: 5 }),
+  } as any
+}
+
 describe('HTTP Server', () => {
   let server: Server
   let patternStore: ReturnType<typeof makeMockPatternStore>
   let reputationStore: ReturnType<typeof makeMockReputationStore>
+  let lifecycle: ReturnType<typeof makeMockLifecycle>
+  let epoch: number
   let baseUrl: string
 
   beforeEach(async () => {
     patternStore = makeMockPatternStore()
     reputationStore = makeMockReputationStore()
-    const app = createHttpServer({ patternStore, reputationStore })
+    lifecycle = makeMockLifecycle()
+    epoch = 42
+    const app = createHttpServer({
+      patternStore,
+      reputationStore,
+      lifecycle,
+      getEpoch: () => epoch,
+    })
     server = await startHttpServer(app, 0) // random port
     const addr = server.address()
     const port = typeof addr === 'object' && addr ? addr.port : 0
@@ -135,6 +153,50 @@ describe('HTTP Server', () => {
     expect(body.patternId).toBe('pat_1')
     expect(body.voters).toEqual(mockVoters)
     expect(body.count).toBe(2)
+  })
+
+  // ── Merkle ────────────────────────────────────────────────────
+  it('GET /api/merkle returns root and epoch', async () => {
+    const res = await fetch(`${baseUrl}/api/merkle`)
+    const body = await res.json()
+
+    expect(res.status).toBe(200)
+    expect(body.root).toBe('abc123')
+    expect(body.patternCount).toBe(5)
+    expect(body.epoch).toBe(42)
+  })
+
+  // ── Nodes ─────────────────────────────────────────────────────
+  it('GET /api/nodes returns node list with scores', async () => {
+    patternStore.getDistinctNodeIds.mockResolvedValue(['n1', 'n2'])
+    reputationStore.getScore
+      .mockResolvedValueOnce(1.5)
+      .mockResolvedValueOnce(0.8)
+
+    const res = await fetch(`${baseUrl}/api/nodes`)
+    const body = await res.json()
+
+    expect(res.status).toBe(200)
+    expect(body.nodes).toEqual([
+      { nodeId: 'n1', score: 1.5 },
+      { nodeId: 'n2', score: 0.8 },
+    ])
+    expect(body.count).toBe(2)
+  })
+
+  // ── Stats ─────────────────────────────────────────────────────
+  it('GET /api/stats returns network statistics', async () => {
+    patternStore.countByStatus.mockResolvedValue({ validated: 10, proposed: 3, rejected: 2 })
+    patternStore.totalVoteCount.mockResolvedValue(45)
+    patternStore.getDistinctNodeIds.mockResolvedValue(['n1', 'n2', 'n3'])
+
+    const res = await fetch(`${baseUrl}/api/stats`)
+    const body = await res.json()
+
+    expect(res.status).toBe(200)
+    expect(body.patterns).toEqual({ validated: 10, proposed: 3, rejected: 2 })
+    expect(body.totalVotes).toBe(45)
+    expect(body.totalNodes).toBe(3)
   })
 
   // ── Error handling ────────────────────────────────────────────
