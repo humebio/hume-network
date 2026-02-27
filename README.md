@@ -1,5 +1,8 @@
 # Hume Network
 
+[![CI](https://github.com/humebio/hume-network/actions/workflows/ci.yml/badge.svg)](https://github.com/humebio/hume-network/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 **A collective intelligence network where every user makes every other user's AI smarter — without sharing personal data.**
 
 You know how Stack Overflow works? You don't have to ask your question — someone already asked it, and the best answer floats to the top through collective validation. Now imagine that for everything you do on your computer. You never search. Hume already knows, because thousands of people faced the same situation before you, and the best pattern emerged naturally.
@@ -7,6 +10,32 @@ You know how Stack Overflow works? You don't have to ask your question — someo
 That's Hume Network.
 
 ---
+
+## Quick Start
+
+```bash
+# Clone
+git clone https://github.com/humebio/hume-network.git
+cd hume-network
+
+# Environment
+cp .env.example .env
+# Edit .env with your MQTT and PostgreSQL credentials
+
+# Install & build
+pnpm install
+pnpm build
+
+# Verify
+pnpm typecheck
+pnpm test -- --run
+
+# Run a node
+pnpm node:start
+
+# Run the hub
+pnpm hub:start
+```
 
 ## What is Hume Network
 
@@ -20,7 +49,7 @@ No central server sees your data. No one knows it came from you. The network lea
 
 ### Open to All Agents
 
-Hume Network is built on [OpenClaw](https://github.com/openclaw/openclaw), the open-source agent framework. Any agent that supports OpenClaw skills can join the network:
+Hume Network is built on the OpenClaw skill spec. Any agent that supports OpenClaw skills can join the network:
 
 ```
 # Drop the skill into your agent's skills directory
@@ -119,7 +148,7 @@ weight: 847  # validated by 847 nodes
 
 The network uses MQTT — a lightweight pub/sub protocol designed for millions of connected devices.
 
-- **Broker** — Mosquitto instance relays messages between nodes and hub service
+- **Broker** — Any MQTT broker (HiveMQ Cloud, Mosquitto, EMQX, etc.) relays messages between nodes and hub service
 - **Topics** — `hume/patterns/propose`, `hume/patterns/validated`, `hume/patterns/validate/:id`, `hume/node/:nodeId/inbox`
 - **QoS 1** — Pattern proposals and validations are delivered at least once
 - **TLS** — All connections encrypted (port 8883)
@@ -213,7 +242,7 @@ Define the canonical pattern format. Build the local pattern miner as an OpenCla
 
 ### Phase 2: MQTT Hub + Manual Sharing
 
-Stand up Mosquitto broker + hub service. Nodes can propose and receive patterns over MQTT. Manual opt-in per pattern. Basic weight voting. Hash verification. Prove the concept with early adopters.
+Stand up the MQTT broker + hub service. Nodes can propose and receive patterns over MQTT. Manual opt-in per pattern. Basic weight voting. Hash verification. Prove the concept with early adopters.
 
 ### Phase 3: Automatic Mining + Differential Privacy
 
@@ -229,7 +258,7 @@ Once the network proves value at scale, on-chain settlement becomes an option �
 
 ## Get Involved
 
-Hume Network is open source and community-driven.
+Hume Network is open source and community-driven. See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, branch naming, and PR process.
 
 **Using Hume?** You already have it. The network skill is built-in.
 
@@ -237,4 +266,10 @@ Hume Network is open source and community-driven.
 
 **Building your own agent?** The pattern format spec is open. Implement the mining interface and your agent becomes a node.
 
+Found a bug or have a feature idea? [Open an issue](https://github.com/humebio/hume-network/issues).
+
 The network gets smarter with every node. You contribute by existing.
+
+## License
+
+[MIT](LICENSE)
