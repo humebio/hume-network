@@ -44,6 +44,9 @@
   ],
   "author": "humebio",
   "license": "MIT",
+  "pnpm": {
+    "onlyBuiltDependencies": ["better-sqlite3"]
+  },
   "dependencies": {
     "better-sqlite3": "^12.6.2",
     "mqtt": "^5.10.4",

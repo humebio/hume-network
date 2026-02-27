@@ -28,6 +28,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
+      - name: Verify native modules
+        run: |
+          echo "=== pnpm version ==="
+          pnpm --version
+          echo "=== better-sqlite3 build dir ==="
+          ls -la node_modules/better-sqlite3/build/Release/ 2>/dev/null || echo "NOT FOUND at node_modules/better-sqlite3"
+          ls -la node_modules/.pnpm/better-sqlite3@*/node_modules/better-sqlite3/build/Release/ 2>/dev/null || echo "NOT FOUND at .pnpm either"
+          echo "=== prebuilds dir ==="
+          ls -la node_modules/better-sqlite3/prebuilds/ 2>/dev/null || echo "No prebuilds dir"
+          ls -la node_modules/.pnpm/better-sqlite3@*/node_modules/better-sqlite3/prebuilds/ 2>/dev/null || echo "No .pnpm prebuilds dir"
+
       - name: Typecheck
         run: pnpm typecheck
 
