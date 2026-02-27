@@ -23,6 +23,7 @@ export interface HubServiceEvents {
   'vote:received': [patternId: string, promoted: boolean, rejected: boolean]
   'sync:responded': [nodeId: string, patternCount: number]
   'merkle:published': [root: string, epoch: number]
+  'gc:completed': [expired: number, purged: number]
   error: [error: Error]
 }
 
@@ -36,6 +37,7 @@ export class HubService extends EventEmitter<HubServiceEvents> {
   private lifecycle: PatternLifecycle | null = null
   private syncResponder: SyncResponder | null = null
   private merkleTimer: ReturnType<typeof setInterval> | null = null
+  private gcTimer: ReturnType<typeof setInterval> | null = null
   private epoch = 0
 
   constructor(
@@ -96,11 +98,18 @@ export class HubService extends EventEmitter<HubServiceEvents> {
       this.hubConfig.merkleIntervalMs,
     )
 
+    // 8. Start GC timer
+    this.gcTimer = setInterval(
+      () => this.runGc(),
+      this.hubConfig.gcIntervalMs,
+    )
+
     this.emit('started')
   }
 
   async stop(): Promise<void> {
     if (this.merkleTimer) clearInterval(this.merkleTimer)
+    if (this.gcTimer) clearInterval(this.gcTimer)
     await this.mqttClient?.disconnect()
     await this.store?.close()
     this.emit('stopped')
@@ -161,6 +170,16 @@ export class HubService extends EventEmitter<HubServiceEvents> {
         const validated: ValidatedMessage = { ...unsigned, signature }
         await this.mqttClient.publish(TOPICS.VALIDATED, validated)
       }
+    }
+  }
+
+  private async runGc(): Promise<void> {
+    if (!this.lifecycle) return
+    try {
+      const { expired, purged } = await this.lifecycle.purgeExpired()
+      this.emit('gc:completed', expired.length, purged)
+    } catch (err) {
+      this.emit('error', err instanceof Error ? err : new Error(String(err)))
     }
   }
 
