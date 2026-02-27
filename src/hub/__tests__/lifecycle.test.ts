@@ -10,6 +10,7 @@ const hubConfig: HubConfig = {
   voteThreshold: 0.6,
   proposalTtlMs: 86400000,
   merkleIntervalMs: 300000,
+  gcIntervalMs: 3600000,
 }
 
 const testContent: PatternContent = {

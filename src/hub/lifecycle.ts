@@ -110,6 +110,14 @@ export class PatternLifecycle {
     return ids
   }
 
+  /** Expire stale proposals, then purge all expired + rejected rows */
+  async purgeExpired(): Promise<{ expired: string[]; purged: number }> {
+    const expired = await this.expireStale()
+    const purgedExpired = await this.store.deleteByStatus('expired')
+    const purgedRejected = await this.store.deleteByStatus('rejected')
+    return { expired, purged: purgedExpired + purgedRejected }
+  }
+
   /** Compute merkle root of all validated patterns */
   async computeMerkleRoot(): Promise<{ root: string; count: number }> {
     const hashes = await this.store.getValidatedHashes()

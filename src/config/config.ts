@@ -24,6 +24,8 @@ export const hubConfigSchema = z.object({
   proposalTtlMs: z.number().int().positive().default(24 * 60 * 60 * 1000), // 24h
   /** Merkle root publish interval (ms) */
   merkleIntervalMs: z.number().int().positive().default(5 * 60 * 1000), // 5min
+  /** GC interval for expiring/purging stale patterns (ms) */
+  gcIntervalMs: z.number().int().positive().default(60 * 60 * 1000), // 1h
 })
 
 export type HubConfig = z.infer<typeof hubConfigSchema>

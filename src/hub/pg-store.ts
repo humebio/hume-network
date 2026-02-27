@@ -152,6 +152,19 @@ export class PatternStore {
     return { votesFor, votesAgainst }
   }
 
+  async deleteByStatus(status: PatternStatus): Promise<number> {
+    // Delete associated votes first (FK constraint)
+    await this.pool.query(
+      `DELETE FROM votes WHERE pattern_id IN (SELECT id FROM patterns WHERE status = $1)`,
+      [status],
+    )
+    const { rowCount } = await this.pool.query(
+      `DELETE FROM patterns WHERE status = $1`,
+      [status],
+    )
+    return rowCount ?? 0
+  }
+
   async getExpiredProposals(ttlMs: number): Promise<Pattern[]> {
     const { rows } = await this.pool.query(
       `SELECT * FROM patterns
