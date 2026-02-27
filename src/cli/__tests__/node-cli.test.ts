@@ -61,4 +61,27 @@ describe('node-cli config from env', () => {
     })
     expect(config.node.categories).toEqual(['developer', 'trading'])
   })
+
+  it('includes miner defaults when no miner env set', () => {
+    const config = createNetworkConfig({})
+    expect(config.miner.enabled).toBe(false)
+    expect(config.miner.minObservations).toBe(3)
+    expect(config.miner.minConfidence).toBe(0.5)
+    expect(config.miner.maxObservations).toBe(20)
+  })
+
+  it('respects miner config overrides', () => {
+    const config = createNetworkConfig({
+      miner: {
+        enabled: true,
+        minObservations: 5,
+        minConfidence: 0.7,
+        maxObservations: 50,
+      },
+    })
+    expect(config.miner.enabled).toBe(true)
+    expect(config.miner.minObservations).toBe(5)
+    expect(config.miner.minConfidence).toBe(0.7)
+    expect(config.miner.maxObservations).toBe(50)
+  })
 })
