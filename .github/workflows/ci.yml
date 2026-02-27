@@ -26,10 +26,9 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
+        env:
+          npm_config_build_from_source: true
         run: pnpm install
-
-      - name: Rebuild native modules
-        run: pnpm rebuild
 
       - name: Typecheck
         run: pnpm typecheck
