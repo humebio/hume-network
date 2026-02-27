@@ -46,8 +46,8 @@ function buildConfigFromEnv() {
       ...(process.env.HUB_MERKLE_INTERVAL_MS
         ? { merkleIntervalMs: parseInt(process.env.HUB_MERKLE_INTERVAL_MS, 10) }
         : {}),
-      ...(process.env.HUB_HTTP_PORT
-        ? { httpPort: parseInt(process.env.HUB_HTTP_PORT, 10) }
+      ...(process.env.PORT || process.env.HUB_HTTP_PORT
+        ? { httpPort: parseInt(process.env.PORT || process.env.HUB_HTTP_PORT!, 10) }
         : {}),
     },
   })

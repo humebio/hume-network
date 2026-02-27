@@ -1,4 +1,4 @@
-import express, { type Request, type Response } from 'express'
+import express, { type Express, type Request, type Response } from 'express'
 import type { Server } from 'node:http'
 import type { PatternStore } from './pg-store.js'
 import type { ReputationStore } from './reputation-store.js'
@@ -12,7 +12,7 @@ export interface HttpServerDeps {
   getEpoch: () => number
 }
 
-export function createHttpServer(deps: HttpServerDeps) {
+export function createHttpServer(deps: HttpServerDeps): Express {
   const app = express()
   const { patternStore, reputationStore, lifecycle, getEpoch } = deps
 
@@ -124,7 +124,7 @@ export function createHttpServer(deps: HttpServerDeps) {
 }
 
 export function startHttpServer(
-  app: ReturnType<typeof express>,
+  app: Express,
   port: number,
 ): Promise<Server> {
   return new Promise((resolve) => {
