@@ -12,6 +12,7 @@ import type {
 import { NetworkMqttClient } from '../node/mqtt-client.js'
 import { PatternStore } from './pg-store.js'
 import { PatternLifecycle } from './lifecycle.js'
+import { ReputationStore } from './reputation-store.js'
 import { SyncResponder } from './sync-responder.js'
 import { signPayload } from '../crypto/sign.js'
 import type { NodeKeypair } from '../shared/crypto-types.js'
@@ -33,6 +34,7 @@ export class HubService extends EventEmitter<HubServiceEvents> {
   private readonly identity: NodeIdentity
   private readonly keypair: NodeKeypair
   private store: PatternStore | null = null
+  private reputationStore: ReputationStore | null = null
   private mqttClient: NetworkMqttClient | null = null
   private lifecycle: PatternLifecycle | null = null
   private syncResponder: SyncResponder | null = null
@@ -58,8 +60,12 @@ export class HubService extends EventEmitter<HubServiceEvents> {
     this.store = new PatternStore(this.hubConfig.pgUrl)
     await this.store.init()
 
-    // 2. Init lifecycle
-    this.lifecycle = new PatternLifecycle(this.store, this.hubConfig)
+    // 1b. Init reputation store
+    this.reputationStore = new ReputationStore(this.hubConfig.pgUrl)
+    await this.reputationStore.init()
+
+    // 2. Init lifecycle (with reputation)
+    this.lifecycle = new PatternLifecycle(this.store, this.hubConfig, this.reputationStore)
 
     // 3. Connect MQTT
     this.mqttClient = new NetworkMqttClient(this.mqttConfig)
@@ -111,6 +117,7 @@ export class HubService extends EventEmitter<HubServiceEvents> {
     if (this.merkleTimer) clearInterval(this.merkleTimer)
     if (this.gcTimer) clearInterval(this.gcTimer)
     await this.mqttClient?.disconnect()
+    await this.reputationStore?.close()
     await this.store?.close()
     this.emit('stopped')
   }
