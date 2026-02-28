@@ -20,6 +20,8 @@
  *   MINER_MIN_OBS      — Min observations before ready (default: 3)
  *   MINER_MIN_CONF     — Min confidence before ready (default: 0.5)
  *   MINER_MAX_OBS      — Max observations to cap confidence (default: 20)
+ *   COLLECTORS          — Comma-separated collector IDs (e.g. "dev")
+ *   COLLECTOR_INTERVAL_MS — Default collection interval in ms (default: 300000)
  */
 import { createNetworkConfig } from '../config/config.js'
 import { NetworkNode } from '../node/network-node.js'
@@ -59,6 +61,14 @@ function buildConfigFromEnv() {
         : {}),
       ...(process.env.MINER_MAX_OBS
         ? { maxObservations: parseInt(process.env.MINER_MAX_OBS, 10) }
+        : {}),
+    },
+    collectors: {
+      ...(process.env.COLLECTORS
+        ? { collectors: process.env.COLLECTORS.split(',').map((c) => c.trim()).filter(Boolean) }
+        : {}),
+      ...(process.env.COLLECTOR_INTERVAL_MS
+        ? { defaultIntervalMs: parseInt(process.env.COLLECTOR_INTERVAL_MS, 10) }
         : {}),
     },
   })
@@ -107,9 +117,49 @@ async function main() {
     'Node ready — listening for patterns',
   )
 
+  // ── Load collectors ───────────────────────────────────────────
+  const collectors: Array<{ stop(): Promise<void> }> = []
+
+  if (config.collectors.collectors.length > 0) {
+    if (!config.miner.enabled) {
+      log.warn('Collectors configured but miner is disabled — observations will be dropped')
+    }
+
+    for (const id of config.collectors.collectors) {
+      try {
+        const collector = await loadCollector(id, config)
+        collector.on('collector:started', (meta: { id: string }) => {
+          log.info({ collector: meta.id }, 'Collector started')
+        })
+        collector.on('collector:collected', (count: number, meta: { id: string }) => {
+          log.debug({ collector: meta.id, observations: count }, 'Collector tick')
+        })
+        collector.on('collector:error', (err: Error, meta: { id: string }) => {
+          log.error({ collector: meta.id, err }, 'Collector error')
+        })
+
+        await collector.start((obs: import('../miner/miner-types.js').Observation) => {
+          const result = node.observe(obs)
+          if (result) {
+            log.debug(
+              { hash: result.contentHash, observations: result.observations },
+              'Observation ingested',
+            )
+          }
+        })
+        collectors.push(collector)
+      } catch (err) {
+        log.warn({ collector: id, err }, 'Failed to load collector — skipping')
+      }
+    }
+  }
+
   // Graceful shutdown
   const shutdown = async (signal: string) => {
     log.info({ signal }, 'Shutting down...')
+    for (const c of collectors) {
+      await c.stop().catch(() => {})
+    }
     await node.stop()
     log.info('Node stopped')
     process.exit(0)
@@ -117,6 +167,36 @@ async function main() {
 
   process.on('SIGINT', () => shutdown('SIGINT'))
   process.on('SIGTERM', () => shutdown('SIGTERM'))
+}
+
+/** Dynamic-import a collector by ID */
+async function loadCollector(id: string, config: ReturnType<typeof buildConfigFromEnv>) {
+  const packageMap: Record<string, string> = {
+    dev: '@humebio/collector-dev',
+  }
+
+  const packageName = packageMap[id]
+  if (!packageName) {
+    throw new Error(`Unknown collector: "${id}". Available: ${Object.keys(packageMap).join(', ')}`)
+  }
+
+  // Dynamic import — zero cost if not used
+  const mod = await import(packageName)
+
+  // Convention: PascalCase collector class = DevCollector, etc.
+  const className = `${id.charAt(0).toUpperCase()}${id.slice(1)}Collector`
+  const CollectorClass = mod[className] ?? mod.default
+
+  if (!CollectorClass) {
+    throw new Error(`Collector package "${packageName}" has no "${className}" or default export`)
+  }
+
+  const options = config.collectors.collectorOptions[id] ?? {}
+
+  return new CollectorClass(
+    { intervalMs: config.collectors.defaultIntervalMs },
+    options,
+  )
 }
 
 main().catch((err) => {
