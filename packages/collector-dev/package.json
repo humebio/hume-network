@@ -1,0 +1,29 @@
+{
+  "name": "@humebio/collector-dev",
+  "version": "0.1.0",
+  "description": "Developer pattern collector for hume-network (git + file activity)",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest"
+  },
+  "keywords": ["hume-network", "collector", "developer", "git"],
+  "author": "humebio",
+  "license": "MIT",
+  "dependencies": {
+    "@humebio/collector-sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "tsup": "^8.3.6",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.4"
+  }
+}

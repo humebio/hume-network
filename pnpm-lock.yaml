@@ -58,6 +58,22 @@ importers:
         specifier: ^3.0.4
         version: 3.2.4(@types/node@22.19.13)(tsx@4.21.0)
 
+  packages/collector-dev:
+    dependencies:
+      '@humebio/collector-sdk':
+        specifier: workspace:*
+        version: link:../collector-sdk
+    devDependencies:
+      tsup:
+        specifier: ^8.3.6
+        version: 8.5.1(postcss@8.5.6)(tsx@4.21.0)(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.4
+        version: 3.2.4(@types/node@22.19.13)(tsx@4.21.0)
+
   packages/collector-sdk:
     devDependencies:
       tsup:
