@@ -68,12 +68,25 @@ export const minerConfigSchema = z.object({
 
 export type MinerConfigSchema = z.infer<typeof minerConfigSchema>
 
+// ── Collector config ──────────────────────────────────────────
+export const collectorConfigSchema = z.object({
+  /** Collector IDs to load (e.g. ['dev']) */
+  collectors: z.array(z.string()).default([]),
+  /** Default collection interval (ms) — overridable per collector */
+  defaultIntervalMs: z.number().int().positive().default(5 * 60 * 1000), // 5min
+  /** Per-collector options: key = collector id */
+  collectorOptions: z.record(z.string(), z.record(z.string(), z.unknown())).default({}),
+})
+
+export type CollectorConfig = z.infer<typeof collectorConfigSchema>
+
 // ── Full network config ─────────────────────────────────────────
 export const networkConfigSchema = z.object({
   mqtt: mqttConfigSchema.default({}),
   hub: hubConfigSchema.optional(),
   node: nodeConfigSchema.default({}),
   miner: minerConfigSchema.default({}),
+  collectors: collectorConfigSchema.default({}),
 })
 
 export type NetworkConfig = z.infer<typeof networkConfigSchema>
