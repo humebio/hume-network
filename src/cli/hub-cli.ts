@@ -18,6 +18,7 @@
  *   HUB_PROPOSAL_TTL_MS   — Proposal expiry ms (default: 86400000 / 24h)
  *   HUB_MERKLE_INTERVAL_MS — Merkle publish interval ms (default: 300000 / 5min)
  */
+import 'dotenv/config'
 import { createNetworkConfig } from '../config/config.js'
 import { KeypairManager } from '../node/keypair-manager.js'
 import { HubService } from '../hub/hub-service.js'

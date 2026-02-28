@@ -23,6 +23,7 @@
  *   COLLECTORS          — Comma-separated collector IDs (e.g. "dev")
  *   COLLECTOR_INTERVAL_MS — Default collection interval in ms (default: 300000)
  */
+import 'dotenv/config'
 import { createNetworkConfig } from '../config/config.js'
 import { NetworkNode } from '../node/network-node.js'
 import pino from 'pino'
@@ -46,6 +47,9 @@ function buildConfigFromEnv() {
       ...(categories ? { categories } : {}),
       ...(process.env.NODE_MIN_CONFIDENCE
         ? { minConfidence: parseFloat(process.env.NODE_MIN_CONFIDENCE) }
+        : {}),
+      ...(process.env.NODE_MIN_OBSERVATIONS
+        ? { minObservations: parseInt(process.env.NODE_MIN_OBSERVATIONS, 10) }
         : {}),
       ...(process.env.NODE_AUTO_PROPOSE
         ? { autoPropose: process.env.NODE_AUTO_PROPOSE === 'true' }
@@ -171,24 +175,29 @@ async function main() {
 
 /** Dynamic-import a collector by ID */
 async function loadCollector(id: string, config: ReturnType<typeof buildConfigFromEnv>) {
-  const packageMap: Record<string, string> = {
-    dev: '@humebio/collector-dev',
+  const packageMap: Record<string, [string, string]> = {
+    dev: ['@humebio/collector-dev', '../../packages/collector-dev/src/index.ts'],
   }
 
-  const packageName = packageMap[id]
-  if (!packageName) {
+  const entry = packageMap[id]
+  if (!entry) {
     throw new Error(`Unknown collector: "${id}". Available: ${Object.keys(packageMap).join(', ')}`)
   }
 
-  // Dynamic import — zero cost if not used
-  const mod = await import(packageName)
+  // Try package name first, fallback to relative path (for tsx/dev mode)
+  let mod: any
+  try {
+    mod = await import(entry[0])
+  } catch {
+    mod = await import(entry[1])
+  }
 
   // Convention: PascalCase collector class = DevCollector, etc.
   const className = `${id.charAt(0).toUpperCase()}${id.slice(1)}Collector`
   const CollectorClass = mod[className] ?? mod.default
 
   if (!CollectorClass) {
-    throw new Error(`Collector package "${packageName}" has no "${className}" or default export`)
+    throw new Error(`Collector package "${entry[0]}" has no "${className}" or default export`)
   }
 
   const options = config.collectors.collectorOptions[id] ?? {}
