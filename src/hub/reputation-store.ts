@@ -96,10 +96,10 @@ export class ReputationStore {
   ): Promise<number> {
     // Determine which counter to increment
     let counterUpdate = ''
-    if (reason === 'propose_validated') counterUpdate = ', proposals_validated = proposals_validated + 1'
-    else if (reason === 'propose_rejected') counterUpdate = ', proposals_rejected = proposals_rejected + 1'
-    else if (reason === 'vote_correct') counterUpdate = ', votes_correct = votes_correct + 1'
-    else if (reason === 'vote_incorrect') counterUpdate = ', votes_incorrect = votes_incorrect + 1'
+    if (reason === 'propose_validated') counterUpdate = ', proposals_validated = node_reputation.proposals_validated + 1'
+    else if (reason === 'propose_rejected') counterUpdate = ', proposals_rejected = node_reputation.proposals_rejected + 1'
+    else if (reason === 'vote_correct') counterUpdate = ', votes_correct = node_reputation.votes_correct + 1'
+    else if (reason === 'vote_incorrect') counterUpdate = ', votes_incorrect = node_reputation.votes_incorrect + 1'
 
     // UPSERT with floor
     const { rows } = await this.pool.query(
