@@ -6,6 +6,7 @@ import type { HubConfig } from '../config/config.js'
 import type { Pattern, PatternContent, PatternCategory } from '../shared/pattern-types.js'
 import type { ReputationStore } from './reputation-store.js'
 import { REPUTATION_DELTAS, DEFAULT_SCORE } from './reputation-store.js'
+import type { ActiveNodeTracker } from './active-node-tracker.js'
 
 export interface ProposalResult {
   patternId: string
@@ -25,11 +26,29 @@ export class PatternLifecycle {
   private readonly store: PatternStore
   private readonly config: HubConfig
   private readonly reputationStore?: ReputationStore
+  private nodeTracker?: ActiveNodeTracker
 
   constructor(store: PatternStore, config: HubConfig, reputationStore?: ReputationStore) {
     this.store = store
     this.config = config
     this.reputationStore = reputationStore
+  }
+
+  /** Attach an active node tracker for dynamic vote thresholds */
+  setNodeTracker(tracker: ActiveNodeTracker): void {
+    this.nodeTracker = tracker
+  }
+
+  /**
+   * Effective min votes: min(configured, activeNodeCount).
+   * Falls back to configured value if no tracker or no active nodes.
+   * Always returns at least 1.
+   */
+  getEffectiveMinVotes(): number {
+    if (!this.nodeTracker) return this.config.minVotesForValidation
+    const active = this.nodeTracker.getActiveCount()
+    if (active === 0) return this.config.minVotesForValidation
+    return Math.max(1, Math.min(this.config.minVotesForValidation, active))
   }
 
   /** Handle a new pattern proposal from a node */
@@ -86,7 +105,7 @@ export class PatternLifecycle {
     let promoted = false
     let rejected = false
 
-    if (totalVotes >= this.config.minVotesForValidation) {
+    if (totalVotes >= this.getEffectiveMinVotes()) {
       let ratio: number
 
       if (this.reputationStore) {

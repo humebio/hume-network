@@ -94,7 +94,13 @@ describe('HubService', () => {
   })
 
   it('handles incoming propose message', async () => {
-    mockQuery.mockResolvedValue({ rows: [] })
+    mockQuery.mockImplementation((sql: string) => {
+      // recordVote COUNT query
+      if (typeof sql === 'string' && sql.includes('COUNT(*)')) {
+        return Promise.resolve({ rows: [{ votes_for: '1', votes_against: '0' }] })
+      }
+      return Promise.resolve({ rows: [] })
+    })
     const handler = vi.fn()
     hub.on('proposal:received', handler)
     await hub.start()

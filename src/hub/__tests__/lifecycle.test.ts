@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { PatternLifecycle } from '../lifecycle.js'
+import { ActiveNodeTracker } from '../active-node-tracker.js'
 import type { HubConfig } from '../../config/config.js'
 import type { PatternContent } from '../../shared/pattern-types.js'
 import { hashContent } from '../../crypto/hash.js'
@@ -303,5 +304,116 @@ describe('PatternLifecycle — Reputation', () => {
     const adjustCalls = repStore.adjustScore.mock.calls
     const n4Calls = adjustCalls.filter((c: any[]) => c[0] === 'n4')
     expect(n4Calls).toHaveLength(0)
+  })
+})
+
+// ── Dynamic vote threshold ──────────────────────────────────────
+describe('PatternLifecycle — Dynamic Threshold', () => {
+  let store: ReturnType<typeof makeMockStore>
+
+  beforeEach(() => {
+    store = makeMockStore()
+  })
+
+  it('getEffectiveMinVotes returns config value when no tracker', () => {
+    const lifecycle = new PatternLifecycle(store, hubConfig)
+    expect(lifecycle.getEffectiveMinVotes()).toBe(3)
+  })
+
+  it('getEffectiveMinVotes returns config value when tracker has zero nodes', () => {
+    const lifecycle = new PatternLifecycle(store, hubConfig)
+    const tracker = new ActiveNodeTracker()
+    lifecycle.setNodeTracker(tracker)
+    // No nodes tracked → 0 active → falls back to config
+    expect(lifecycle.getEffectiveMinVotes()).toBe(3)
+  })
+
+  it('getEffectiveMinVotes returns active count when less than config', () => {
+    const lifecycle = new PatternLifecycle(store, { ...hubConfig, minVotesForValidation: 5 })
+    const tracker = new ActiveNodeTracker()
+    tracker.track('node_1')
+    tracker.track('node_2')
+    lifecycle.setNodeTracker(tracker)
+    // 2 active < 5 config → returns 2
+    expect(lifecycle.getEffectiveMinVotes()).toBe(2)
+  })
+
+  it('getEffectiveMinVotes returns config when active exceeds config', () => {
+    const lifecycle = new PatternLifecycle(store, { ...hubConfig, minVotesForValidation: 2 })
+    const tracker = new ActiveNodeTracker()
+    tracker.track('node_1')
+    tracker.track('node_2')
+    tracker.track('node_3')
+    tracker.track('node_4')
+    tracker.track('node_5')
+    lifecycle.setNodeTracker(tracker)
+    // 5 active > 2 config → returns 2
+    expect(lifecycle.getEffectiveMinVotes()).toBe(2)
+  })
+
+  it('getEffectiveMinVotes never returns less than 1', () => {
+    const lifecycle = new PatternLifecycle(store, { ...hubConfig, minVotesForValidation: 0 })
+    const tracker = new ActiveNodeTracker()
+    tracker.track('node_1')
+    lifecycle.setNodeTracker(tracker)
+    expect(lifecycle.getEffectiveMinVotes()).toBe(1)
+  })
+
+  it('single-node network: 1 vote promotes', async () => {
+    const lifecycle = new PatternLifecycle(store, hubConfig) // minVotes=3
+    const tracker = new ActiveNodeTracker()
+    tracker.track('node_solo')
+    lifecycle.setNodeTracker(tracker)
+
+    // 1 active node → effectiveMinVotes = min(3, 1) = 1
+    store.recordVote.mockResolvedValue({ votesFor: 1, votesAgainst: 0 })
+    const result = await lifecycle.handleVote('pat_001', 'node_solo', 'for', 5)
+
+    expect(result.promoted).toBe(true)
+    expect(store.updateStatus).toHaveBeenCalledWith('pat_001', 'validated', 1)
+  })
+
+  it('two-node network: needs 2 votes (not 3)', async () => {
+    const lifecycle = new PatternLifecycle(store, hubConfig) // minVotes=3
+    const tracker = new ActiveNodeTracker()
+    tracker.track('node_a')
+    tracker.track('node_b')
+    lifecycle.setNodeTracker(tracker)
+
+    // 2 active → effectiveMinVotes = min(3, 2) = 2
+    // 1 vote → not enough
+    store.recordVote.mockResolvedValue({ votesFor: 1, votesAgainst: 0 })
+    const r1 = await lifecycle.handleVote('pat_001', 'node_a', 'for', 5)
+    expect(r1.promoted).toBe(false)
+
+    // 2 votes → promoted
+    store.recordVote.mockResolvedValue({ votesFor: 2, votesAgainst: 0 })
+    const r2 = await lifecycle.handleVote('pat_001', 'node_b', 'for', 5)
+    expect(r2.promoted).toBe(true)
+  })
+
+  it('growing network: threshold scales up with more nodes', async () => {
+    const lifecycle = new PatternLifecycle(store, { ...hubConfig, minVotesForValidation: 5 })
+    const tracker = new ActiveNodeTracker()
+    lifecycle.setNodeTracker(tracker)
+
+    // Start with 1 node
+    tracker.track('n1')
+    expect(lifecycle.getEffectiveMinVotes()).toBe(1)
+
+    // Add nodes
+    tracker.track('n2')
+    tracker.track('n3')
+    expect(lifecycle.getEffectiveMinVotes()).toBe(3)
+
+    // Hit config cap at 5
+    tracker.track('n4')
+    tracker.track('n5')
+    expect(lifecycle.getEffectiveMinVotes()).toBe(5)
+
+    // More nodes than config → capped at config
+    tracker.track('n6')
+    tracker.track('n7')
+    expect(lifecycle.getEffectiveMinVotes()).toBe(5)
   })
 })
