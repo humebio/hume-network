@@ -92,17 +92,18 @@ export class HubService extends EventEmitter<HubServiceEvents> {
 
     // 6. Handle incoming messages
     this.mqttClient.on('message', (_topic, msg) => {
-      try {
+      const handle = async () => {
         if (msg.type === 'propose') {
-          this.handlePropose(msg as ProposeMessage)
+          await this.handlePropose(msg as ProposeMessage)
         } else if (msg.type === 'vote') {
-          this.handleVote(msg as VoteMessage)
+          await this.handleVote(msg as VoteMessage)
         } else if (msg.type === 'sync_request') {
-          this.handleSyncRequest(msg as SyncRequest)
+          await this.handleSyncRequest(msg as SyncRequest)
         }
-      } catch (err) {
-        this.emit('error', err instanceof Error ? err : new Error(String(err)))
       }
+      handle().catch((err) => {
+        this.emit('error', err instanceof Error ? err : new Error(String(err)))
+      })
     })
 
     // 7. Start merkle timer
@@ -164,6 +165,7 @@ export class HubService extends EventEmitter<HubServiceEvents> {
         'for',
         msg.localObservations,
       )
+      this.emit('vote:received', result.patternId, voteResult.promoted, voteResult.rejected)
       if (voteResult.promoted || voteResult.rejected) {
         await this.publishValidated(result.patternId, voteResult)
       }
