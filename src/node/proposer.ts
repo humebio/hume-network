@@ -35,20 +35,31 @@ export class PatternProposer {
 
   /**
    * Propose a pattern to the network.
-   * Returns the content hash if published, null if rejected.
+   * Returns the content hash if published, null if rejected (with reason).
    */
   async propose(
     content: PatternContent,
     category: PatternCategory,
     localObservations: number,
-  ): Promise<string | null> {
+  ): Promise<{ hash: string | null; reason?: string }> {
     // Check thresholds
-    if (content.outcome.confidence < this.config.minConfidence) return null
-    if (localObservations < this.config.minObservations) return null
+    if (content.outcome.confidence < this.config.minConfidence) {
+      return { hash: null, reason: `confidence ${content.outcome.confidence} < min ${this.config.minConfidence}` }
+    }
+    if (localObservations < this.config.minObservations) {
+      return { hash: null, reason: `observations ${localObservations} < min ${this.config.minObservations}` }
+    }
 
     // Check for duplicate
     const contentHash = hashContent(content)
-    if (this.cache.getByHash(contentHash)) return null
+    if (this.cache.getByHash(contentHash)) {
+      return { hash: null, reason: `duplicate in cache: ${contentHash.slice(0, 12)}` }
+    }
+
+    // Check MQTT connection
+    if (!this.mqtt.connected) {
+      return { hash: null, reason: 'MQTT not connected' }
+    }
 
     // Build unsigned payload for signing
     const unsigned = {
@@ -65,8 +76,16 @@ export class PatternProposer {
     const signature = signPayload(payload, this.keypair.privateKey)
 
     const signed: ProposeMessage = { ...unsigned, signature }
-    await this.mqtt.publish(TOPICS.PROPOSE, signed)
-    return contentHash
+
+    // Publish with timeout guard (QoS 1 can hang if broker unreachable)
+    await Promise.race([
+      this.mqtt.publish(TOPICS.PROPOSE, signed),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('MQTT publish timeout (10s)')), 10_000),
+      ),
+    ])
+
+    return { hash: contentHash }
   }
 
   /** Vote on a pattern */

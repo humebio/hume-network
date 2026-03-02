@@ -122,14 +122,16 @@ export class NetworkNode extends EventEmitter<NetworkNodeEvents> {
         // Auto-propose if configured
         if (this.nodeConfig.autoPropose && this.proposer) {
           try {
-            const hash = await this.proposer.propose(
+            const result = await this.proposer.propose(
               pattern.content,
               pattern.category,
               pattern.observations,
             )
-            if (hash) {
+            if (result.hash) {
               this.miner?.markProposed(pattern.contentHash)
-              this.emit('pattern:proposed', hash)
+              this.emit('pattern:proposed', result.hash)
+            } else {
+              this.emit('error', new Error(`Propose rejected: ${result.reason}`))
             }
           } catch (err) {
             this.emit('error', err instanceof Error ? err : new Error(String(err)))
@@ -162,9 +164,9 @@ export class NetworkNode extends EventEmitter<NetworkNodeEvents> {
     localObservations: number,
   ): Promise<string | null> {
     if (!this.proposer) throw new Error('Node not started')
-    const hash = await this.proposer.propose(content, category, localObservations)
-    if (hash) this.emit('pattern:proposed', hash)
-    return hash
+    const result = await this.proposer.propose(content, category, localObservations)
+    if (result.hash) this.emit('pattern:proposed', result.hash)
+    return result.hash
   }
 
   /** Vote on a pattern */

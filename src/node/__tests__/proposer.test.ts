@@ -52,8 +52,9 @@ describe('PatternProposer', () => {
   })
 
   it('publishes a propose message', async () => {
-    const hash = await proposer.propose(content, 'developer', 5)
-    expect(hash).toBeTruthy()
+    const result = await proposer.propose(content, 'developer', 5)
+    expect(result.hash).toBeTruthy()
+    expect(result.reason).toBeUndefined()
     expect(mqtt.publish).toHaveBeenCalledTimes(1)
     expect(mqtt.publish.mock.calls[0][0]).toBe('hume/patterns/propose')
   })
@@ -63,22 +64,33 @@ describe('PatternProposer', () => {
       ...content,
       outcome: { ...content.outcome, confidence: 0.3 },
     }
-    const hash = await proposer.propose(lowConf, 'developer', 5)
-    expect(hash).toBeNull()
+    const result = await proposer.propose(lowConf, 'developer', 5)
+    expect(result.hash).toBeNull()
+    expect(result.reason).toContain('confidence')
     expect(mqtt.publish).not.toHaveBeenCalled()
   })
 
   it('rejects low observation count', async () => {
-    const hash = await proposer.propose(content, 'developer', 1)
-    expect(hash).toBeNull()
+    const result = await proposer.propose(content, 'developer', 1)
+    expect(result.hash).toBeNull()
+    expect(result.reason).toContain('observations')
     expect(mqtt.publish).not.toHaveBeenCalled()
   })
 
   it('rejects duplicate content hash', async () => {
     await proposer.propose(content, 'developer', 5)
     cache.getByHash.mockReturnValue({ id: 'exists' })
-    const hash = await proposer.propose(content, 'developer', 5)
-    expect(hash).toBeNull()
+    const result = await proposer.propose(content, 'developer', 5)
+    expect(result.hash).toBeNull()
+    expect(result.reason).toContain('duplicate')
+  })
+
+  it('rejects when MQTT not connected', async () => {
+    mqtt.connected = false
+    const result = await proposer.propose(content, 'developer', 5)
+    expect(result.hash).toBeNull()
+    expect(result.reason).toContain('MQTT not connected')
+    expect(mqtt.publish).not.toHaveBeenCalled()
   })
 
   it('publishes a vote message', async () => {
