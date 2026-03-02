@@ -150,6 +150,19 @@ export class HubService extends EventEmitter<HubServiceEvents> {
       msg.localObservations,
     )
     this.emit('proposal:received', result.patternId, result.duplicate)
+
+    // Auto-vote: proposing = endorsing, record proposer's 'for' vote
+    if (!result.duplicate) {
+      const voteResult = await this.lifecycle.handleVote(
+        result.patternId,
+        msg.nodeId,
+        'for',
+        msg.localObservations,
+      )
+      if (voteResult.promoted || voteResult.rejected) {
+        await this.publishValidated(result.patternId, voteResult)
+      }
+    }
   }
 
   private async handleSyncRequest(msg: SyncRequest): Promise<void> {
@@ -163,7 +176,7 @@ export class HubService extends EventEmitter<HubServiceEvents> {
   }
 
   private async handleVote(msg: VoteMessage): Promise<void> {
-    if (!this.lifecycle || !this.mqttClient || !this.store) return
+    if (!this.lifecycle) return
 
     const result = await this.lifecycle.handleVote(
       msg.patternId,
@@ -174,28 +187,36 @@ export class HubService extends EventEmitter<HubServiceEvents> {
 
     this.emit('vote:received', result.patternId, result.promoted, result.rejected)
 
-    // If promoted or rejected, publish validated message
     if (result.promoted || result.rejected) {
-      const pattern = await this.store.get(msg.patternId)
-      if (pattern) {
-        const unsigned = {
-          type: 'validated' as const,
-          nodeId: this.identity.nodeId,
-          timestamp: new Date().toISOString(),
-          patternId: pattern.id,
-          contentHash: pattern.contentHash,
-          content: pattern.content,
-          category: pattern.category,
-          status: result.promoted ? ('validated' as const) : ('rejected' as const),
-          weight: pattern.weight,
-          votesFor: result.votesFor,
-          votesAgainst: result.votesAgainst,
-        }
-        const signature = signPayload(JSON.stringify(unsigned), this.keypair.privateKey)
-        const validated: ValidatedMessage = { ...unsigned, signature }
-        await this.mqttClient.publish(TOPICS.VALIDATED, validated)
-      }
+      await this.publishValidated(msg.patternId, result)
     }
+  }
+
+  /** Publish a validated/rejected message to MQTT */
+  private async publishValidated(
+    patternId: string,
+    result: { votesFor: number; votesAgainst: number; promoted: boolean },
+  ): Promise<void> {
+    if (!this.mqttClient || !this.store) return
+    const pattern = await this.store.get(patternId)
+    if (!pattern) return
+
+    const unsigned = {
+      type: 'validated' as const,
+      nodeId: this.identity.nodeId,
+      timestamp: new Date().toISOString(),
+      patternId: pattern.id,
+      contentHash: pattern.contentHash,
+      content: pattern.content,
+      category: pattern.category,
+      status: result.promoted ? ('validated' as const) : ('rejected' as const),
+      weight: pattern.weight,
+      votesFor: result.votesFor,
+      votesAgainst: result.votesAgainst,
+    }
+    const signature = signPayload(JSON.stringify(unsigned), this.keypair.privateKey)
+    const validated: ValidatedMessage = { ...unsigned, signature }
+    await this.mqttClient.publish(TOPICS.VALIDATED, validated)
   }
 
   private async runGc(): Promise<void> {
