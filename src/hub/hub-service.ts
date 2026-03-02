@@ -13,6 +13,7 @@ import { NetworkMqttClient } from '../node/mqtt-client.js'
 import { PatternStore } from './pg-store.js'
 import { PatternLifecycle } from './lifecycle.js'
 import { ReputationStore } from './reputation-store.js'
+import { ActiveNodeTracker } from './active-node-tracker.js'
 import { SyncResponder } from './sync-responder.js'
 import { signPayload } from '../crypto/sign.js'
 import type { NodeKeypair } from '../shared/crypto-types.js'
@@ -43,6 +44,7 @@ export class HubService extends EventEmitter<HubServiceEvents> {
   private merkleTimer: ReturnType<typeof setInterval> | null = null
   private gcTimer: ReturnType<typeof setInterval> | null = null
   private httpServer: Server | null = null
+  private nodeTracker: ActiveNodeTracker | null = null
   private epoch = 0
 
   constructor(
@@ -67,8 +69,10 @@ export class HubService extends EventEmitter<HubServiceEvents> {
     this.reputationStore = new ReputationStore(this.hubConfig.pgUrl)
     await this.reputationStore.init()
 
-    // 2. Init lifecycle (with reputation)
+    // 2. Init lifecycle (with reputation) + active node tracker
     this.lifecycle = new PatternLifecycle(this.store, this.hubConfig, this.reputationStore)
+    this.nodeTracker = new ActiveNodeTracker()
+    this.lifecycle.setNodeTracker(this.nodeTracker)
 
     // 3. Connect MQTT
     this.mqttClient = new NetworkMqttClient(this.mqttConfig)
@@ -142,6 +146,7 @@ export class HubService extends EventEmitter<HubServiceEvents> {
 
   private async handlePropose(msg: ProposeMessage): Promise<void> {
     if (!this.lifecycle) return
+    this.nodeTracker?.track(msg.nodeId)
     const result = await this.lifecycle.handleProposal(
       msg.content,
       msg.category,
@@ -177,6 +182,7 @@ export class HubService extends EventEmitter<HubServiceEvents> {
 
   private async handleVote(msg: VoteMessage): Promise<void> {
     if (!this.lifecycle) return
+    this.nodeTracker?.track(msg.nodeId)
 
     const result = await this.lifecycle.handleVote(
       msg.patternId,
