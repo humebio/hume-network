@@ -104,9 +104,9 @@ export class ReputationStore {
     // UPSERT with floor
     const { rows } = await this.pool.query(
       `INSERT INTO node_reputation (node_id, score, updated_at)
-       VALUES ($1, GREATEST(${SCORE_FLOOR}, ${DEFAULT_SCORE} + $2), NOW())
+       VALUES ($1, GREATEST(${SCORE_FLOOR}::real, ${DEFAULT_SCORE}::real + $2::real), NOW())
        ON CONFLICT (node_id) DO UPDATE SET
-         score = GREATEST(${SCORE_FLOOR}, node_reputation.score + $2)${counterUpdate},
+         score = GREATEST(${SCORE_FLOOR}::real, node_reputation.score + $2::real)${counterUpdate},
          updated_at = NOW()
        RETURNING score`,
       [nodeId, delta],

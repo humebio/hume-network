@@ -85,7 +85,7 @@ async function main() {
     log.info({ root: root.slice(0, 16), epoch }, 'Merkle root published')
   })
   hub.on('error', (err) => {
-    log.error({ err }, 'Hub error')
+    log.error({ err: err.message, stack: err.stack }, 'Hub error')
   })
 
   // Start
