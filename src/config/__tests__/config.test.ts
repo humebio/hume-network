@@ -4,7 +4,7 @@ import { createNetworkConfig } from '../config.js'
 describe('config', () => {
   it('creates config with all defaults', () => {
     const config = createNetworkConfig()
-    expect(config.mqtt.url).toBe('mqtt://localhost:1883')
+    expect(config.mqtt.url).toBe('mqtts://26bbbe28d70e43c8ae56d4a499436313.s1.eu.hivemq.cloud:8883')
     expect(config.mqtt.keepalive).toBe(60)
     expect(config.node.minConfidence).toBe(0.5)
     expect(config.node.minObservations).toBe(3)

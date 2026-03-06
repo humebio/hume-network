@@ -6,7 +6,7 @@ export const HUME_MQTT_USERNAME = 'humebio'
 export const HUME_MQTT_PASSWORD = 'tFMj!93zSqf4DPn'
 
 export const mqttConfigSchema = z.object({
-  url: z.string().default(HUME_MQTT_URL),
+  url: z.string().url().default(HUME_MQTT_URL),
   username: z.string().default(HUME_MQTT_USERNAME),
   password: z.string().default(HUME_MQTT_PASSWORD),
   clientIdPrefix: z.string().default('hume-node'),

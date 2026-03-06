@@ -48,7 +48,7 @@ describe('buildConfigFromEnv', () => {
 
   it('returns defaults when no env set', () => {
     const config = buildConfigFromEnv()
-    expect(config.mqtt.url).toBe('mqtt://localhost:1883')
+    expect(config.mqtt.url).toBe('mqtts://26bbbe28d70e43c8ae56d4a499436313.s1.eu.hivemq.cloud:8883')
     expect(config.node.keypairPath).toBe('.hume-network/keypair.json')
     expect(config.node.dbPath).toBe('.hume-network/patterns.db')
     expect(config.node.categories).toHaveLength(5)
