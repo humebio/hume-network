@@ -1,10 +1,14 @@
 import { z } from 'zod'
 
 // ── MQTT config ─────────────────────────────────────────────────
+export const HUME_MQTT_URL = 'mqtts://26bbbe28d70e43c8ae56d4a499436313.s1.eu.hivemq.cloud:8883'
+export const HUME_MQTT_USERNAME = 'humebio'
+export const HUME_MQTT_PASSWORD = 'tFMj!93zSqf4DPn'
+
 export const mqttConfigSchema = z.object({
-  url: z.string().url().default('mqtt://localhost:1883'),
-  username: z.string().optional(),
-  password: z.string().optional(),
+  url: z.string().default(HUME_MQTT_URL),
+  username: z.string().default(HUME_MQTT_USERNAME),
+  password: z.string().default(HUME_MQTT_PASSWORD),
   clientIdPrefix: z.string().default('hume-node'),
   keepalive: z.number().int().positive().default(60),
   reconnectPeriod: z.number().int().nonnegative().default(5000),
