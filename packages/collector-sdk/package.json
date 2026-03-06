@@ -1,6 +1,6 @@
 {
   "name": "@humebio/collector-sdk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "SDK for building hume-network collectors",
   "type": "module",
   "main": "dist/index.js",
