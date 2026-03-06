@@ -177,6 +177,7 @@ async function main() {
 async function loadCollector(id: string, config: ReturnType<typeof buildConfigFromEnv>) {
   const packageMap: Record<string, [string, string]> = {
     dev: ['@humebio/collector-dev', '../../packages/collector-dev/src/index.ts'],
+    system: ['@humebio/collector-system', '../../packages/collector-system/src/index.ts'],
   }
 
   const entry = packageMap[id]
