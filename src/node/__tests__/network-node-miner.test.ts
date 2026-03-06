@@ -44,6 +44,8 @@ const nodeConfig: NodeConfig = {
 
 const mqttConfig: MqttConfig = {
   url: 'mqtt://localhost:1883',
+  username: 'test',
+  password: 'test',
   clientIdPrefix: 'test',
   keepalive: 60,
   reconnectPeriod: 5000,

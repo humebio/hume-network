@@ -53,6 +53,8 @@ const hubConfig: HubConfig = {
 
 const mqttConfig: MqttConfig = {
   url: 'mqtt://localhost:1883',
+  username: 'test',
+  password: 'test',
   clientIdPrefix: 'hub-test',
   keepalive: 60,
   reconnectPeriod: 5000,
