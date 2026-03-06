@@ -1,6 +1,7 @@
 # Hume Network
 
 [![CI](https://github.com/humebio/hume-network/actions/workflows/ci.yml/badge.svg)](https://github.com/humebio/hume-network/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@humebio/hume-network)](https://www.npmjs.com/package/@humebio/hume-network)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **A collective intelligence network where every user makes every other user's AI smarter — without sharing personal data.**
@@ -14,28 +15,52 @@ That's Hume Network.
 ## Quick Start
 
 ```bash
-# Clone
+npm install @humebio/hume-network
+```
+
+That's it. The public MQTT broker is built-in — zero configuration needed.
+
+```typescript
+import { NetworkNode, createNetworkConfig } from '@humebio/hume-network/node'
+
+const config = createNetworkConfig()
+const node = new NetworkNode(config)
+
+await node.start()
+// You're now connected to the collective
+```
+
+### With Collectors
+
+Collectors observe your local activity and feed patterns into the network:
+
+```bash
+npm install @humebio/collector-dev     # git + file activity
+npm install @humebio/collector-system  # macOS system/app usage
+```
+
+### From Source
+
+```bash
 git clone https://github.com/humebio/hume-network.git
 cd hume-network
-
-# Environment
-cp .env.example .env
-# Edit .env with your MQTT and PostgreSQL credentials
-
-# Install & build
-pnpm install
-pnpm build
-
-# Verify
-pnpm typecheck
-pnpm test -- --run
+pnpm install && pnpm build
 
 # Run a node
 pnpm node:start
 
-# Run the hub
+# Run the hub (requires PostgreSQL)
 pnpm hub:start
 ```
+
+## Packages
+
+| Package | Description |
+|---------|-------------|
+| [`@humebio/hume-network`](https://www.npmjs.com/package/@humebio/hume-network) | Core library — node, hub, MQTT, crypto, miner |
+| [`@humebio/collector-sdk`](https://www.npmjs.com/package/@humebio/collector-sdk) | SDK for building custom collectors |
+| [`@humebio/collector-dev`](https://www.npmjs.com/package/@humebio/collector-dev) | Developer collector — git commits, file activity, coding patterns |
+| [`@humebio/collector-system`](https://www.npmjs.com/package/@humebio/collector-system) | System collector — macOS app usage, shell commands, system state |
 
 ## What is Hume Network
 
@@ -146,9 +171,9 @@ weight: 847  # validated by 847 nodes
 
 ### Communication (MQTT)
 
-The network uses MQTT — a lightweight pub/sub protocol designed for millions of connected devices.
+The network uses MQTT — a lightweight pub/sub protocol designed for millions of connected devices. A public HiveMQ Cloud broker is provided as default — no setup required.
 
-- **Broker** — Any MQTT broker (HiveMQ Cloud, Mosquitto, EMQX, etc.) relays messages between nodes and hub service
+- **Broker** — HiveMQ Cloud (default), or bring your own (Mosquitto, EMQX, etc.)
 - **Topics** — `hume/patterns/propose`, `hume/patterns/validated`, `hume/patterns/validate/:id`, `hume/node/:nodeId/inbox`
 - **QoS 1** — Pattern proposals and validations are delivered at least once
 - **TLS** — All connections encrypted (port 8883)
@@ -162,8 +187,9 @@ The hub service subscribes to the MQTT broker, processes pattern lifecycle, and 
 
 - **Pattern storage** — PostgreSQL with content-addressed hashing (SHA-256)
 - **Weight tracking** — Counts validation votes, updates pattern weights
-- **Merkle root** — Published hourly so any node can verify data integrity
+- **Merkle root** — Published periodically so any node can verify data integrity
 - **Bloom filter** — Prevents duplicate pattern proposals
+- **GC** — Automatic garbage collection for expired/stale patterns
 
 ### Node (Local Intelligence)
 
@@ -172,16 +198,37 @@ Each node is any OpenClaw-compatible agent with the network skill loaded.
 - **Pattern miner** — Extracts context→action→outcome triples from local observation
 - **Local validator** — Checks incoming patterns against own data, votes honestly
 - **MQTT client** — Subscribes to relevant topics, publishes proposals and votes
-- **Local cache** — Stores high-weight patterns locally (works offline)
-- **Evolution engine** — Patterns that prove useful locally get higher priority
+- **Local cache** — SQLite-backed, stores high-weight patterns locally (works offline)
+- **Collectors** — Plugin-based observation sources (dev, system, or build your own with the SDK)
+
+### Collectors
+
+Collectors are plugins that observe local activity and feed observations into the pattern miner.
+
+```typescript
+import { BaseCollector } from '@humebio/collector-sdk'
+
+class MyCollector extends BaseCollector {
+  id = 'my-collector'
+
+  async collect() {
+    // Observe something locally
+    return [{ category: 'productivity', context: {...}, action: {...}, outcome: {...} }]
+  }
+}
+```
+
+**Built-in collectors:**
+- `@humebio/collector-dev` — Git activity, file changes, coding sessions
+- `@humebio/collector-system` — macOS app usage, shell commands, system state
 
 ### Security & Trust
 
 The hub stores patterns, but everything is **verifiable**. Like git: GitHub hosts the repo, but every commit is hashed — change one byte and everyone knows.
 
 - **Content hashing** — Every pattern has a SHA-256 hash of its content. Hub can't modify patterns without breaking the hash
-- **Node signatures** — Proposer signs the pattern with their keypair. Validators counter-sign their votes. Hub can't forge signatures
-- **Merkle root** — Hourly snapshot of all pattern hashes. Any node can compare against their local cache to detect tampering
+- **Node signatures** — Ed25519 keypairs. Proposer signs the pattern, validators counter-sign their votes. Hub can't forge signatures
+- **Merkle root** — Periodic snapshot of all pattern hashes. Any node can compare against their local cache to detect tampering
 - **Hub is expendable** — If the hub goes down or gets compromised, nodes still have their local patterns. A new hub can be spun up and nodes re-sync from their caches
 - **Nothing to steal** — The hub holds anonymous patterns, no personal data. Breaching it gains an attacker nothing
 
@@ -189,18 +236,16 @@ The hub stores patterns, but everything is **verifiable**. Like git: GitHub host
 
 Privacy isn't a feature — it's the architecture.
 
-- **Differential privacy** — Noise added to all proposed patterns, making individual contribution unrecoverable
-- **k-anonymity** — Patterns only proposed when at least k similar patterns exist locally (you're never the only source)
 - **Local-first** — All processing happens on your machine. The network is an optimization layer, not a dependency
 - **Opt-in granularity** — Choose which pattern categories you contribute to and receive from
 - **Audit trail** — Every pattern your node proposes or validates is logged locally for your review
-- **No accounts** — Nodes are identified by ephemeral keys, rotated regularly. There's no user identity in the network
+- **No accounts** — Nodes are identified by ephemeral Ed25519 keys. There's no user identity in the network
 
 ## Why Join
 
 ### Day 1 Benefit
 
-Install the network skill, connect, and immediately receive every high-confidence pattern the network has validated. You start with the collective intelligence of everyone who came before you. Works with Hume, OpenClaw, or any compatible agent.
+Install the package, connect, and immediately receive every high-confidence pattern the network has validated. You start with the collective intelligence of everyone who came before you. Works with Hume, OpenClaw, or any compatible agent.
 
 ### Passive Contribution
 
@@ -236,25 +281,61 @@ Cron job templates, notification rules, file organization patterns, backup strat
 
 ## Roadmap
 
-### Phase 1: Pattern Format Spec + Local Mining + OpenClaw Skill
+### Phase 1: Foundation ✅
+Pattern format spec, local pattern miner, Ed25519 crypto (sign/verify), SQLite local cache, content-addressed hashing.
 
-Define the canonical pattern format. Build the local pattern miner as an OpenClaw skill. Patterns are extracted and stored locally. No network yet — this works fully offline and provides value standalone.
+### Phase 2: Network ✅
+MQTT hub service, pattern propose/validate/weight lifecycle, Merkle root publishing, bloom filter deduplication, PostgreSQL pattern store, HTTP API, garbage collection.
 
-### Phase 2: MQTT Hub + Manual Sharing
+### Phase 3: Collectors ✅ (current)
+Plugin-based collector SDK, developer collector (git/file activity), system collector (macOS app/shell usage). Automatic mining pipeline.
 
-Stand up the MQTT broker + hub service. Nodes can propose and receive patterns over MQTT. Manual opt-in per pattern. Basic weight voting. Hash verification. Prove the concept with early adopters.
+### Phase 4: Privacy & Scale
+Differential privacy guarantees. k-anonymity enforcement. Node reputation system. Cross-category pattern discovery.
 
-### Phase 3: Automatic Mining + Differential Privacy
+### Phase 5: Predictive Intelligence
+Patterns that predict future states, not just describe past ones. Cross-domain correlations (sleep + code quality, market conditions + productivity). The network becomes anticipatory.
 
-Full automation of the mining→propose→validate→distribute pipeline. Differential privacy guarantees. k-anonymity enforcement. Bloom filters for deduplication. The network runs itself.
+### Future: On-Chain Settlement
+Once the network proves value at scale — immutable pattern registry, token incentives, trustless validation. The network needs to work and be useful first.
 
-### Phase 4: Predictive Patterns + Cross-Domain Discovery
+## Configuration
 
-Patterns that predict future states, not just describe past ones. Cross-category pattern discovery (e.g., correlating sleep patterns with code quality, or market conditions with productivity). The network becomes anticipatory.
+Default config connects to the public HiveMQ broker with zero setup:
 
-### Future: Blockchain Settlement
+```typescript
+import { createNetworkConfig } from '@humebio/hume-network'
 
-Once the network proves value at scale, on-chain settlement becomes an option — immutable pattern registry, token incentives, trustless validation. But that's a bridge to cross when we get there. The network needs to work and be useful first.
+// Zero config — uses public broker
+const config = createNetworkConfig()
+
+// Or override anything
+const config = createNetworkConfig({
+  mqtt: {
+    url: 'mqtts://your-broker.example.com:8883',
+    username: 'your-user',
+    password: 'your-pass',
+  },
+  node: {
+    categories: ['developer', 'productivity'],
+    autoPropose: true,
+    minConfidence: 0.7,
+  },
+})
+```
+
+### Environment Variables
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `MQTT_URL` | MQTT broker URL | HiveMQ Cloud (built-in) |
+| `MQTT_USERNAME` | MQTT username | `humebio` |
+| `MQTT_PASSWORD` | MQTT password | built-in |
+| `NODE_KEYPAIR_PATH` | Path to Ed25519 keypair | `.hume-network/keypair.json` |
+| `NODE_DB_PATH` | SQLite database path | `.hume-network/patterns.db` |
+| `NODE_CATEGORIES` | Comma-separated categories | all |
+| `NODE_MIN_CONFIDENCE` | Min confidence to propose | `0.5` |
+| `HUB_PG_URL` | PostgreSQL URL (hub only) | `postgresql://localhost:5432/hume_network` |
 
 ## Get Involved
 
@@ -263,6 +344,8 @@ Hume Network is open source and community-driven. See [CONTRIBUTING.md](CONTRIBU
 **Using Hume?** You already have it. The network skill is built-in.
 
 **Using OpenClaw or another compatible agent?** Drop `skills/network/SKILL.md` into your skills directory. Done.
+
+**Building your own collector?** Install `@humebio/collector-sdk` and extend `BaseCollector`.
 
 **Building your own agent?** The pattern format spec is open. Implement the mining interface and your agent becomes a node.
 
