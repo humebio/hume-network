@@ -1,6 +1,6 @@
 {
   "name": "@humebio/hume-network",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Collective intelligence network for pattern sharing",
   "type": "module",
   "main": "dist/index.js",

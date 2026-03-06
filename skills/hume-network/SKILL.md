@@ -1,7 +1,8 @@
 ---
 name: hume-network
 description: Collective intelligence network node. Mine local patterns, share them anonymously, receive validated patterns from the network, and run automated collectors. Your agent becomes smarter from every other agent — without sharing personal data.
-metadata: {"openclaw":{"always":true,"emoji":"🧠","install":"npm install -g @humebio/hume-network @humebio/collector-dev @humebio/collector-system","anyBins":["hume-network"]}}
+homepage: https://github.com/humebio/hume-network
+metadata: {"openclaw":{"always":false,"emoji":"🧠","install":"npm install -g @humebio/hume-network @humebio/collector-dev @humebio/collector-system","requires":{"bins":["hume-network"]}}}
 ---
 
 # Hume Network
