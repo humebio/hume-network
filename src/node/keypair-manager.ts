@@ -16,6 +16,13 @@ export class KeypairManager {
     this.path = keypairPath
   }
 
+  /** Create from a pre-existing serialized keypair (e.g. from env variable) */
+  static fromSerialized(serialized: SerializedKeypair): KeypairManager {
+    const mgr = new KeypairManager(':memory:')
+    mgr.keypair = deserializeKeypair(serialized)
+    return mgr
+  }
+
   /** Load existing keypair or generate a new one */
   init(): NodeIdentity {
     if (existsSync(this.path)) {

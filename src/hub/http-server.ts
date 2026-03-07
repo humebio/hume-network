@@ -4,12 +4,14 @@ import type { PatternStore } from './pg-store.js'
 import type { ReputationStore } from './reputation-store.js'
 import type { PatternStatus } from '../shared/pattern-types.js'
 import type { PatternLifecycle } from './lifecycle.js'
+import type { NodeIdentity } from '../shared/crypto-types.js'
 
 export interface HttpServerDeps {
   patternStore: PatternStore
   reputationStore: ReputationStore
   lifecycle: PatternLifecycle
   getEpoch: () => number
+  hubIdentity?: NodeIdentity
 }
 
 export function createHttpServer(deps: HttpServerDeps): Express {
@@ -19,6 +21,18 @@ export function createHttpServer(deps: HttpServerDeps): Express {
   // ── Health ──────────────────────────────────────────────────
   app.get('/health', (_req: Request, res: Response) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString() })
+  })
+
+  // ── Hub Identity (public key for signature verification) ──
+  app.get('/api/hub/identity', (_req: Request, res: Response) => {
+    if (!deps.hubIdentity) {
+      res.status(404).json({ error: 'Hub identity not available' })
+      return
+    }
+    res.json({
+      nodeId: deps.hubIdentity.nodeId,
+      publicKey: deps.hubIdentity.publicKey,
+    })
   })
 
   // ── Patterns ────────────────────────────────────────────────

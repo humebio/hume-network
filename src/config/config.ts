@@ -5,6 +5,9 @@ export const HUME_MQTT_URL = 'mqtts://26bbbe28d70e43c8ae56d4a499436313.s1.eu.hiv
 export const HUME_MQTT_USERNAME = 'humebio'
 export const HUME_MQTT_PASSWORD = 'tFMj!93zSqf4DPn'
 
+// ── Hub identity (public key for verifying hub-signed messages) ──
+export const HUME_HUB_PUBLIC_KEY = 'MCowBQYDK2VwAyEA0/R2cS7c5LdmCy+lH8kx6ljuxLkXdaDDhYw7a6BhmVw='
+
 export const mqttConfigSchema = z.object({
   url: z.string().url().default(HUME_MQTT_URL),
   username: z.string().default(HUME_MQTT_USERNAME),
@@ -54,6 +57,8 @@ export const nodeConfigSchema = z.object({
   autoPropose: z.boolean().default(false),
   /** Sync interval (ms) */
   syncIntervalMs: z.number().int().positive().default(15 * 60 * 1000), // 15min
+  /** Hub public key (base64 SPKI) for verifying hub-signed messages */
+  hubPublicKey: z.string().default(HUME_HUB_PUBLIC_KEY),
 })
 
 export type NodeConfig = z.infer<typeof nodeConfigSchema>

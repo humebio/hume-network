@@ -12,6 +12,7 @@ import { SyncManager } from './sync-manager.js'
 import { PatternMiner } from '../miner/pattern-miner.js'
 import type { Observation, MinedPattern } from '../miner/miner-types.js'
 import type { PatternContent, PatternCategory } from '../shared/pattern-types.js'
+import { verifySignature } from '../crypto/sign.js'
 
 export interface NetworkNodeEvents {
   started: [identity: NodeIdentity]
@@ -30,6 +31,7 @@ export class NetworkNode extends EventEmitter<NetworkNodeEvents> {
   private readonly nodeConfig: NodeConfig
   private readonly mqttConfig: MqttConfig
   private readonly minerConfig: MinerConfigSchema | null
+  private readonly hubPublicKey: Uint8Array
   private cache: PatternCache | null = null
   private keypairMgr: KeypairManager | null = null
   private mqttClient: NetworkMqttClient | null = null
@@ -44,6 +46,7 @@ export class NetworkNode extends EventEmitter<NetworkNodeEvents> {
     this.nodeConfig = nodeConfig
     this.mqttConfig = mqttConfig
     this.minerConfig = minerConfig ?? null
+    this.hubPublicKey = new Uint8Array(Buffer.from(nodeConfig.hubPublicKey, 'base64'))
   }
 
   async start(): Promise<NodeIdentity> {
@@ -202,6 +205,11 @@ export class NetworkNode extends EventEmitter<NetworkNodeEvents> {
 
   private handleValidated(msg: ValidatedMessage): void {
     if (!this.cache) return
+    const { signature, ...unsigned } = msg
+    if (!verifySignature(JSON.stringify(unsigned), signature, this.hubPublicKey)) {
+      this.emit('error', new Error('Invalid hub signature on validated message'))
+      return
+    }
     if (msg.status === 'validated') {
       const cached: CachedPattern = {
         id: msg.patternId,
@@ -217,6 +225,11 @@ export class NetworkNode extends EventEmitter<NetworkNodeEvents> {
   }
 
   private handleMerkle(msg: MerkleMessage): void {
+    const { signature, ...unsigned } = msg
+    if (!verifySignature(JSON.stringify(unsigned), signature, this.hubPublicKey)) {
+      this.emit('error', new Error('Invalid hub signature on merkle message'))
+      return
+    }
     this.lastMerkleRoot = msg.root
     this.syncManager?.setLastMerkleRoot(msg.root)
     this.emit('merkle:updated', msg.root, msg.epoch)
@@ -224,6 +237,11 @@ export class NetworkNode extends EventEmitter<NetworkNodeEvents> {
 
   private handleSyncResponse(msg: SyncResponse): void {
     if (!this.syncManager) return
+    const { signature, ...unsigned } = msg
+    if (!verifySignature(JSON.stringify(unsigned), signature, this.hubPublicKey)) {
+      this.emit('error', new Error('Invalid hub signature on sync response'))
+      return
+    }
     this.syncManager.handleSyncResponse(msg)
   }
 }

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { existsSync, rmSync } from 'node:fs'
 import type { NodeConfig, MqttConfig, MinerConfigSchema } from '../../config/config.js'
+import { HUME_HUB_PUBLIC_KEY } from '../../config/config.js'
 import type { Observation } from '../../miner/miner-types.js'
 
 // Mock mqtt
@@ -40,6 +41,7 @@ const nodeConfig: NodeConfig = {
   minObservations: 3,
   autoPropose: false,
   syncIntervalMs: 900000,
+  hubPublicKey: HUME_HUB_PUBLIC_KEY,
 }
 
 const mqttConfig: MqttConfig = {

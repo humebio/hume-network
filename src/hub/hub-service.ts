@@ -125,6 +125,7 @@ export class HubService extends EventEmitter<HubServiceEvents> {
         reputationStore: this.reputationStore,
         lifecycle: this.lifecycle,
         getEpoch: () => this.epoch,
+        hubIdentity: this.identity,
       })
       this.httpServer = await startHttpServer(app, this.hubConfig.httpPort)
     }

@@ -60,9 +60,18 @@ async function main() {
   log.info({ mqtt: config.mqtt.url, pg: hubConfig.pgUrl }, 'Starting network hub...')
 
   // Hub needs its own keypair for signing validated messages + merkle roots
-  const keypairPath = process.env.HUB_KEYPAIR_PATH ?? '.hume-network/hub-keypair.json'
-  const keypairMgr = new KeypairManager(keypairPath)
-  const identity = keypairMgr.init()
+  // Prefer HUB_KEYPAIR_JSON env (for stateless deployments like Railway)
+  let keypairMgr: KeypairManager
+  if (process.env.HUB_KEYPAIR_JSON) {
+    const serialized = JSON.parse(process.env.HUB_KEYPAIR_JSON)
+    keypairMgr = KeypairManager.fromSerialized(serialized)
+  } else {
+    const keypairPath = process.env.HUB_KEYPAIR_PATH ?? '.hume-network/hub-keypair.json'
+    keypairMgr = new KeypairManager(keypairPath)
+    keypairMgr.init()
+  }
+  const identity = keypairMgr.getIdentity()
+  log.info({ nodeId: identity.nodeId, publicKey: identity.publicKey }, 'Hub identity loaded')
 
   const hub = new HubService(hubConfig, config.mqtt, identity, keypairMgr.getKeypair())
 
