@@ -31,15 +31,29 @@ export class NetworkMqttClient extends EventEmitter<NetworkMqttEvents> {
 
     return new Promise((resolve, reject) => {
       this.client = mqtt.connect(this.config.url, opts)
+      let resolved = false
 
       this.client.on('connect', () => {
+        resolved = true
         this.emit('connected')
         resolve()
       })
 
       this.client.on('error', (err) => {
-        this.emit('error', err)
-        reject(err)
+        if (!resolved) {
+          // First connect failed — reject the promise
+          resolved = true
+          reject(err)
+          return
+        }
+        // After initial connect, emit error safely (don't crash if no listener)
+        if (this.listenerCount('error') > 0) {
+          this.emit('error', err)
+        }
+      })
+
+      this.client.on('reconnect', () => {
+        this.emit('connected')
       })
 
       this.client.on('close', () => {

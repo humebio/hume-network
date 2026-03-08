@@ -133,9 +133,8 @@ export class NetworkNode extends EventEmitter<NetworkNodeEvents> {
             if (result.hash) {
               this.miner?.markProposed(pattern.contentHash)
               this.emit('pattern:proposed', result.hash)
-            } else {
-              this.emit('error', new Error(`Propose rejected: ${result.reason}`))
             }
+            // Rejections (duplicate, not connected, low confidence) are normal — don't emit error
           } catch (err) {
             this.emit('error', err instanceof Error ? err : new Error(String(err)))
           }
