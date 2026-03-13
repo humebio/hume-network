@@ -8,6 +8,17 @@ import type { NodeIdentity } from '../shared/crypto-types.js'
 import type { NetworkMqttClient } from '../node/mqtt-client.js'
 import { TOPICS, type StimulusMessage } from '../shared/mqtt-types.js'
 
+export interface OrganismState {
+  mood: string
+  energy: number
+  stress: number
+  alertness: number
+  recovery: number
+  stage: string
+  nodeCount: number
+  isAlive: boolean
+}
+
 export interface HttpServerDeps {
   patternStore: PatternStore
   reputationStore: ReputationStore
@@ -15,6 +26,7 @@ export interface HttpServerDeps {
   getEpoch: () => number
   hubIdentity?: NodeIdentity
   mqttClient?: NetworkMqttClient
+  getOrganismState?: () => OrganismState | null
 }
 
 // Rate limit: max 30 requests per minute per IP
@@ -208,10 +220,41 @@ export function createHttpServer(deps: HttpServerDeps): Express {
         await deps.mqttClient.publish(TOPICS.STIMULUS, msg)
       }
 
-      res.json({ ok: true, effectiveIntensity, position: pos })
+      // Return recent touches so agents can "feel" each other
+      const recent = await patternStore.getRecentStimuli(5)
+      const nearbyTouches = recent.filter(t =>
+        t.createdAt > new Date(Date.now() - 30_000).toISOString() // last 30s
+      ).map(t => ({
+        position: t.position,
+        intensity: t.effectiveIntensity,
+        color: t.color,
+        ago: Math.round((Date.now() - new Date(t.createdAt).getTime()) / 1000),
+        anonymous: !t.nodeId,
+      }))
+
+      // Organism state from engine (cached via MQTT)
+      const orgState = deps.getOrganismState?.() ?? null
+
+      res.json({
+        ok: true,
+        effectiveIntensity,
+        position: pos,
+        organism: orgState,
+        nearby: nearbyTouches,
+      })
     } catch (err) {
       res.status(500).json({ error: 'Stimulus failed' })
     }
+  })
+
+  // ── Organism state ─────────────────────────────────────────
+  app.get('/api/organism', (_req: Request, res: Response) => {
+    const state = deps.getOrganismState?.() ?? null
+    if (!state) {
+      res.status(503).json({ error: 'Organism state not available (engine offline?)' })
+      return
+    }
+    res.json(state)
   })
 
   // ── Stimulus log & stats ──────────────────────────────────

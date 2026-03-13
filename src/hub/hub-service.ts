@@ -18,6 +18,7 @@ import { SyncResponder } from './sync-responder.js'
 import { signPayload } from '../crypto/sign.js'
 import type { NodeKeypair } from '../shared/crypto-types.js'
 import { createHttpServer, startHttpServer } from './http-server.js'
+import type { OrganismState } from './http-server.js'
 import type { Server } from 'node:http'
 
 export interface HubServiceEvents {
@@ -46,6 +47,7 @@ export class HubService extends EventEmitter<HubServiceEvents> {
   private httpServer: Server | null = null
   private nodeTracker: ActiveNodeTracker | null = null
   private epoch = 0
+  private organismState: OrganismState | null = null
 
   constructor(
     hubConfig: HubConfig,
@@ -87,11 +89,17 @@ export class HubService extends EventEmitter<HubServiceEvents> {
       keypair: this.keypair,
     })
 
-    // 5. Subscribe to node messages
-    await this.mqttClient.subscribe([TOPICS.PROPOSE, TOPICS.VOTE, TOPICS.SYNC_REQUEST])
+    // 5. Subscribe to node messages + organism state
+    await this.mqttClient.subscribe([TOPICS.PROPOSE, TOPICS.VOTE, TOPICS.SYNC_REQUEST, TOPICS.ORGANISM_STATE])
 
     // 6. Handle incoming messages
-    this.mqttClient.on('message', (_topic, msg) => {
+    this.mqttClient.on('message', (topic, msg) => {
+      // Cache organism state (plain JSON from engine, not a signed message)
+      if (topic === TOPICS.ORGANISM_STATE) {
+        this.organismState = msg as unknown as OrganismState
+        return
+      }
+
       const handle = async () => {
         if (msg.type === 'propose') {
           await this.handlePropose(msg as ProposeMessage)
@@ -127,6 +135,7 @@ export class HubService extends EventEmitter<HubServiceEvents> {
         getEpoch: () => this.epoch,
         hubIdentity: this.identity,
         mqttClient: this.mqttClient,
+        getOrganismState: () => this.organismState,
       })
       this.httpServer = await startHttpServer(app, this.hubConfig.httpPort)
     }

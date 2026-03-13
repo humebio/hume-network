@@ -16,6 +16,8 @@ export const TOPICS = {
   SYNC_REQUEST: 'hume/patterns/sync/request',
   /** Hub → Engine: external stimulus (agent touch) */
   STIMULUS: 'hume/embodiment/stimulus',
+  /** Engine → Hub: organism state (retained) */
+  ORGANISM_STATE: 'hume/organism/state',
   /** Hub → specific node inbox */
   nodeInbox: (nodeId: string) => `hume/node/${nodeId}/inbox` as const,
 } as const
