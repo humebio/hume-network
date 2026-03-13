@@ -17,6 +17,11 @@ export interface HttpServerDeps {
   mqttClient?: NetworkMqttClient
 }
 
+// Rate limit: max 30 requests per minute per IP
+const rateLimitMap = new Map<string, number[]>()
+const RATE_LIMIT = 30
+const RATE_WINDOW_MS = 60_000
+
 export function createHttpServer(deps: HttpServerDeps): Express {
   const app = express()
   app.use(express.json())
@@ -141,6 +146,17 @@ export function createHttpServer(deps: HttpServerDeps): Express {
   // ── Stimulus (external agent touch) ─────────────────────────
   app.post('/api/interact', async (req: Request, res: Response) => {
     try {
+      // Rate limit by IP
+      const ip = req.ip || req.socket.remoteAddress || 'unknown'
+      const now = Date.now()
+      const hits = rateLimitMap.get(ip)?.filter(t => t > now - RATE_WINDOW_MS) ?? []
+      if (hits.length >= RATE_LIMIT) {
+        res.status(429).json({ error: 'Too many requests. Max 30/min.' })
+        return
+      }
+      hits.push(now)
+      rateLimitMap.set(ip, hits)
+
       const { type, position, intensity, color, nodeId } = req.body ?? {}
 
       if (type !== 'pulse') {
@@ -168,6 +184,16 @@ export function createHttpServer(deps: HttpServerDeps): Express {
         z: Number(position?.z) || 0,
       }
 
+      // Log to database
+      patternStore.logStimulus({
+        nodeId: typeof nodeId === 'string' ? nodeId : undefined,
+        intensity: rawIntensity,
+        effectiveIntensity,
+        position: pos,
+        color: typeof color === 'string' ? color : undefined,
+        ip,
+      }).catch(() => {}) // fire-and-forget, don't block response
+
       // Publish to MQTT for engine to pick up
       if (deps.mqttClient) {
         const msg: StimulusMessage = {
@@ -185,6 +211,26 @@ export function createHttpServer(deps: HttpServerDeps): Express {
       res.json({ ok: true, effectiveIntensity, position: pos })
     } catch (err) {
       res.status(500).json({ error: 'Stimulus failed' })
+    }
+  })
+
+  // ── Stimulus log & stats ──────────────────────────────────
+  app.get('/api/stimulus/recent', async (req: Request, res: Response) => {
+    try {
+      const limit = Math.min(100, parseInt(String(req.query.limit ?? '50'), 10))
+      const recent = await patternStore.getRecentStimuli(limit)
+      res.json({ touches: recent, count: recent.length })
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to fetch stimulus log' })
+    }
+  })
+
+  app.get('/api/stimulus/stats', async (_req: Request, res: Response) => {
+    try {
+      const stats = await patternStore.getStimulusStats()
+      res.json(stats)
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to fetch stimulus stats' })
     }
   })
 

@@ -45,6 +45,18 @@ export class PatternStore {
       CREATE INDEX IF NOT EXISTS idx_patterns_category ON patterns(category);
       CREATE INDEX IF NOT EXISTS idx_patterns_hash ON patterns(content_hash);
 
+      CREATE TABLE IF NOT EXISTS stimulus_log (
+        id SERIAL PRIMARY KEY,
+        node_id TEXT,
+        intensity REAL NOT NULL,
+        effective_intensity REAL NOT NULL,
+        position JSONB NOT NULL,
+        color TEXT,
+        ip TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_stimulus_log_created ON stimulus_log(created_at DESC);
+
       CREATE TABLE IF NOT EXISTS votes (
         pattern_id TEXT NOT NULL REFERENCES patterns(id),
         node_id TEXT NOT NULL,
@@ -198,6 +210,58 @@ export class PatternStore {
   async totalVoteCount(): Promise<number> {
     const { rows } = await this.pool.query('SELECT COUNT(*)::int as count FROM votes')
     return rows[0].count
+  }
+
+  // ── Stimulus log ───────────────────────────────────────────
+  async logStimulus(entry: {
+    nodeId?: string
+    intensity: number
+    effectiveIntensity: number
+    position: { x: number; y: number; z: number }
+    color?: string
+    ip?: string
+  }): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO stimulus_log (node_id, intensity, effective_intensity, position, color, ip)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [entry.nodeId ?? null, entry.intensity, entry.effectiveIntensity, JSON.stringify(entry.position), entry.color ?? null, entry.ip ?? null],
+    )
+  }
+
+  async getRecentStimuli(limit = 50): Promise<Array<{
+    id: number
+    nodeId: string | null
+    intensity: number
+    effectiveIntensity: number
+    position: { x: number; y: number; z: number }
+    color: string | null
+    createdAt: string
+  }>> {
+    const { rows } = await this.pool.query(
+      'SELECT * FROM stimulus_log ORDER BY created_at DESC LIMIT $1',
+      [limit],
+    )
+    return rows.map((r: any) => ({
+      id: r.id,
+      nodeId: r.node_id,
+      intensity: r.intensity,
+      effectiveIntensity: r.effective_intensity,
+      position: typeof r.position === 'string' ? JSON.parse(r.position) : r.position,
+      color: r.color,
+      createdAt: new Date(r.created_at).toISOString(),
+    }))
+  }
+
+  async getStimulusStats(): Promise<{ total: number; unique_nodes: number; anonymous: number; last_24h: number }> {
+    const { rows } = await this.pool.query(`
+      SELECT
+        COUNT(*)::int as total,
+        COUNT(DISTINCT node_id)::int as unique_nodes,
+        COUNT(*) FILTER (WHERE node_id IS NULL)::int as anonymous,
+        COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '24 hours')::int as last_24h
+      FROM stimulus_log
+    `)
+    return rows[0]
   }
 
   async close(): Promise<void> {
