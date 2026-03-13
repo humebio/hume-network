@@ -14,6 +14,8 @@ export const TOPICS = {
   SYNC_RESPONSE: 'hume/patterns/sync/response',
   /** Node → Hub: sync request */
   SYNC_REQUEST: 'hume/patterns/sync/request',
+  /** Hub → Engine: external stimulus (agent touch) */
+  STIMULUS: 'hume/embodiment/stimulus',
   /** Hub → specific node inbox */
   nodeInbox: (nodeId: string) => `hume/node/${nodeId}/inbox` as const,
 } as const
@@ -83,7 +85,18 @@ export interface SyncResponse extends NetworkMessage {
   epoch: number
 }
 
+/** Stimulus message — external agent touching the organism */
+export interface StimulusMessage {
+  type: 'stimulus'
+  stimulusType: 'pulse'
+  position: { x: number; y: number; z: number }
+  intensity: number       // 0..1, reputation-scaled
+  color?: string          // hex e.g. '#ff5500'
+  nodeId?: string
+  timestamp: string
+}
+
 // ── Union types ─────────────────────────────────────────────────
 export type NodeToHubMessage = ProposeMessage | VoteMessage | SyncRequest
 export type HubToNodeMessage = ValidatedMessage | MerkleMessage | SyncResponse
-export type AnyNetworkMessage = NodeToHubMessage | HubToNodeMessage
+export type AnyNetworkMessage = NodeToHubMessage | HubToNodeMessage | StimulusMessage

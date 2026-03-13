@@ -5,6 +5,8 @@ import type { ReputationStore } from './reputation-store.js'
 import type { PatternStatus } from '../shared/pattern-types.js'
 import type { PatternLifecycle } from './lifecycle.js'
 import type { NodeIdentity } from '../shared/crypto-types.js'
+import type { NetworkMqttClient } from '../node/mqtt-client.js'
+import { TOPICS, type StimulusMessage } from '../shared/mqtt-types.js'
 
 export interface HttpServerDeps {
   patternStore: PatternStore
@@ -12,10 +14,12 @@ export interface HttpServerDeps {
   lifecycle: PatternLifecycle
   getEpoch: () => number
   hubIdentity?: NodeIdentity
+  mqttClient?: NetworkMqttClient
 }
 
 export function createHttpServer(deps: HttpServerDeps): Express {
   const app = express()
+  app.use(express.json())
   const { patternStore, reputationStore, lifecycle, getEpoch } = deps
 
   // ── Health ──────────────────────────────────────────────────
@@ -131,6 +135,56 @@ export function createHttpServer(deps: HttpServerDeps): Express {
       })
     } catch (err) {
       res.status(500).json({ error: 'Failed to fetch stats' })
+    }
+  })
+
+  // ── Stimulus (external agent touch) ─────────────────────────
+  app.post('/api/interact', async (req: Request, res: Response) => {
+    try {
+      const { type, position, intensity, color, nodeId } = req.body ?? {}
+
+      if (type !== 'pulse') {
+        res.status(400).json({ error: 'Only type "pulse" is supported' })
+        return
+      }
+
+      const rawIntensity = Math.max(0, Math.min(1, Number(intensity) || 0.5))
+
+      // Reputation-based intensity scaling
+      let effectiveIntensity = rawIntensity
+      if (nodeId && typeof nodeId === 'string') {
+        const score = await reputationStore.getScore(nodeId)
+        // score 0-10 → cap 0.5, score 100+ → full 1.0
+        const reputationMul = Math.min(1.0, 0.3 + (score / 150) * 0.7)
+        effectiveIntensity = rawIntensity * reputationMul
+      } else {
+        // Anonymous: cap at 0.3
+        effectiveIntensity = Math.min(rawIntensity, 0.3)
+      }
+
+      const pos = {
+        x: Number(position?.x) || 0,
+        y: Number(position?.y) || 0,
+        z: Number(position?.z) || 0,
+      }
+
+      // Publish to MQTT for engine to pick up
+      if (deps.mqttClient) {
+        const msg: StimulusMessage = {
+          type: 'stimulus',
+          stimulusType: 'pulse',
+          position: pos,
+          intensity: effectiveIntensity,
+          color: typeof color === 'string' ? color : undefined,
+          nodeId: typeof nodeId === 'string' ? nodeId : undefined,
+          timestamp: new Date().toISOString(),
+        }
+        await deps.mqttClient.publish(TOPICS.STIMULUS, msg)
+      }
+
+      res.json({ ok: true, effectiveIntensity, position: pos })
+    } catch (err) {
+      res.status(500).json({ error: 'Stimulus failed' })
     }
   })
 

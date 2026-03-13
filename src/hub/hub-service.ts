@@ -126,6 +126,7 @@ export class HubService extends EventEmitter<HubServiceEvents> {
         lifecycle: this.lifecycle,
         getEpoch: () => this.epoch,
         hubIdentity: this.identity,
+        mqttClient: this.mqttClient,
       })
       this.httpServer = await startHttpServer(app, this.hubConfig.httpPort)
     }
